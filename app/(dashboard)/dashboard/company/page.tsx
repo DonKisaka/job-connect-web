@@ -1,6 +1,7 @@
 "use client"
 
 import { useSession } from "next-auth/react"
+import type { JobSeeker, Skill } from "@prisma/client"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -35,23 +36,26 @@ interface CompanyProfile {
   website?: string
 }
 
+type Candidate = JobSeeker & {
+  user: { name: string | null; image: string | null }
+  skills: { skill: Skill }[]
+}
+
+interface DashboardStats {
+  activeJobs: number
+  totalApplications: number
+  interviewsToday: number
+  unreadMessages: number
+}
+
 export default function CompanyDashboard() {
   const { data: session, status } = useSession()
   const router = useRouter()
   const [profile, setProfile] = useState<CompanyProfile | null>(null)
-  interface Candidate {
-    id: number
-    name: string
-    title: string
-    location: string
-    experience: string
-    skills: string[]
-    availability: string
-    salaryRange: string
-    image: string | null
-  }
-  
   const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [stats, setStats] = useState<DashboardStats>({
+    activeJobs: 0, totalApplications: 0, interviewsToday: 0, unreadMessages: 0
+  })
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
 
@@ -74,19 +78,25 @@ export default function CompanyDashboard() {
 
   const fetchData = async () => {
     try {
-      const [profileResponse, candidatesResponse] = await Promise.all([
+      const [profileResponse, candidatesResponse, statsResponse] = await Promise.all([
         fetch("/api/profile/company"),
-        fetch("/api/candidates")
+        fetch(`/api/candidates?search=${searchQuery}`),
+        fetch("/api/dashboard")
       ])
 
       if (profileResponse.ok) {
         const profileData = await profileResponse.json()
         setProfile(profileData)
       }
-
+  
       if (candidatesResponse.ok) {
         const candidatesData = await candidatesResponse.json()
         setCandidates(candidatesData)
+      }
+
+      if (statsResponse.ok) {
+        const statsData = await statsResponse.json()
+        setStats(statsData)
       }
     } catch (error) {
       console.error("Error fetching data:", error)
@@ -94,6 +104,10 @@ export default function CompanyDashboard() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    fetchData()
+  }, [searchQuery])
 
   if (status === "loading" || loading) {
     return (
@@ -105,43 +119,6 @@ export default function CompanyDashboard() {
       </div>
     )
   }
-
-  // Mock candidates data for demo
-  const mockCandidates = [
-    {
-      id: 1,
-      name: "Sarah Johnson",
-      title: "Senior Frontend Developer",
-      location: "San Francisco, CA",
-      experience: "5+ years",
-      skills: ["React", "TypeScript", "Node.js"],
-      availability: "OPEN",
-      salaryRange: "$120k - $150k",
-      image: null
-    },
-    {
-      id: 2,
-      name: "Michael Chen",
-      title: "Full Stack Engineer",
-      location: "Remote",
-      experience: "3+ years",
-      skills: ["Python", "Django", "React"],
-      availability: "ACTIVELY_SEARCHING",
-      salaryRange: "$90k - $120k",
-      image: null
-    },
-    {
-      id: 3,
-      name: "Emily Rodriguez",
-      title: "UX/UI Designer",
-      location: "New York, NY",
-      experience: "4+ years",
-      skills: ["Figma", "Adobe XD", "Prototyping"],
-      availability: "OPEN",
-      salaryRange: "$80k - $110k",
-      image: null
-    }
-  ]
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
@@ -206,19 +183,19 @@ export default function CompanyDashboard() {
             <div className="grid grid-cols-2 gap-3 mt-6">
               <div className="modern-card p-4 text-center">
                 <div className="text-sm text-muted-foreground">Active Jobs</div>
-                <div className="text-2xl font-bold text-foreground">0</div>
+                <div className="text-2xl font-bold text-foreground">{stats.activeJobs}</div>
               </div>
               <div className="modern-card p-4 text-center">
                 <div className="text-sm text-muted-foreground">Applications</div>
-                <div className="text-2xl font-bold text-foreground">0</div>
+                <div className="text-2xl font-bold text-foreground">{stats.totalApplications}</div>
               </div>
               <div className="modern-card p-4 text-center">
                 <div className="text-sm text-muted-foreground">Interviews</div>
-                <div className="text-2xl font-bold text-foreground">0</div>
+                <div className="text-2xl font-bold text-foreground">{stats.interviewsToday}</div>
               </div>
               <div className="modern-card p-4 text-center">
                 <div className="text-sm text-muted-foreground">Messages</div>
-                <div className="text-2xl font-bold text-foreground">0</div>
+                <div className="text-2xl font-bold text-foreground">{stats.unreadMessages}</div>
               </div>
             </div>
           </div>
@@ -268,45 +245,48 @@ export default function CompanyDashboard() {
 
                 {/* Candidates List */}
                 <div className="space-y-4">
-                  {mockCandidates.map((candidate) => (
+                  {candidates.map((candidate) => (
                     <Card key={candidate.id} className="modern-card hover:shadow-lg transition-shadow">
                       <CardContent className="p-6">
                         <div className="flex items-start justify-between">
                           <div className="flex items-start space-x-4">
                             <Avatar className="h-12 w-12">
-                              <AvatarImage src={candidate.image || ""} />
+                              <AvatarImage src={candidate.user.image || ""} />
                               <AvatarFallback>
-                                {candidate.name.split(' ').map(n => n[0]).join('')}
+                                {candidate.user.name?.split(' ').map(n => n[0]).join('')}
                               </AvatarFallback>
                             </Avatar>
                             <div className="flex-1">
                               <div className="flex items-center space-x-2 mb-1">
-                                <h3 className="font-semibold text-lg text-foreground">{candidate.name}</h3>
+                                <h3 className="font-semibold text-lg text-foreground">{candidate.user.name}</h3>
                                 {candidate.availability === "ACTIVELY_SEARCHING" && (
                                   <Badge variant="secondary" className="bg-green-100 text-green-700">
                                     Actively Searching
                                   </Badge>
                                 )}
                               </div>
-                              <p className="text-muted-foreground mb-2">{candidate.title}</p>
+                              <p className="text-muted-foreground mb-2">{candidate.title || 'Title not specified'}</p>
                               <div className="flex items-center space-x-4 text-sm text-muted-foreground mb-3">
                                 <div className="flex items-center">
                                   <MapPin className="w-4 h-4 mr-1" />
-                                  {candidate.location}
+                                  {candidate.location || 'Location not specified'}
                                 </div>
                                 <div className="flex items-center">
                                   <Clock className="w-4 h-4 mr-1" />
-                                  {candidate.experience}
+                                  {candidate.experienceLevel || 'Experience not specified'}
                                 </div>
                                 <div className="flex items-center">
                                   <DollarSign className="w-4 h-4 mr-1" />
-                                  {candidate.salaryRange}
+                                  {candidate.salaryMin && candidate.salaryMax
+                                    ? `$${candidate.salaryMin / 1000}k - $${candidate.salaryMax / 1000}k`
+                                    : 'Salary not specified'
+                                  }
                                 </div>
                               </div>
                               <div className="flex flex-wrap gap-2">
-                                {candidate.skills.map((skill, index) => (
+                                {candidate.skills.map(({ skill }, index) => (
                                   <Badge key={index} variant="outline" className="text-xs">
-                                    {skill}
+                                    {skill.name}
                                   </Badge>
                                 ))}
                               </div>
@@ -337,7 +317,7 @@ export default function CompanyDashboard() {
 
                 {/* Load More */}
                 <div className="text-center">
-                  <Button variant="outline" className="px-6">Load More Candidates</Button>
+                  <Link href="/dashboard/company/candidates"><Button variant="outline" className="px-6">View All Candidates</Button></Link>
                 </div>
               </TabsContent>
 

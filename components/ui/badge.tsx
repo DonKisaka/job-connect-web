@@ -29,15 +29,19 @@ function Badge({
   className,
   variant,
   asChild = false,
+  onClick,
   ...props
-}: React.ComponentProps<"span"> &
+}: React.HTMLAttributes<HTMLElement> &
   VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot : "span"
+  const Comp = asChild ? Slot : onClick ? "button" : "div"
 
   return (
     <Comp
       data-slot="badge"
-      className={cn(badgeVariants({ variant }), className)}
+      className={cn(badgeVariants({ variant }), className, {
+        "cursor-pointer": !!onClick,
+      })}
+      onClick={onClick}
       {...props}
     />
   )

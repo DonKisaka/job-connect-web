@@ -70,6 +70,8 @@ model JobSeeker {
   title           String?
   location        String?
   bio             String?  @db.Text
+  website         String?
+  phone           String?
   resumeUrl       String?
   salaryMin       Int?
   salaryMax       Int?
