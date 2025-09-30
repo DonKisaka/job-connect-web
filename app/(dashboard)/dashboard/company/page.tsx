@@ -1,0 +1,423 @@
+"use client"
+
+import { useSession } from "next-auth/react"
+import { useRouter } from "next/navigation"
+import { useEffect, useState } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Input } from "@/components/ui/input"
+import { DashboardNav } from "@/components/layout/dashboard-nav"
+import { 
+  Building, 
+  Search, 
+  MessageSquare, 
+  Calendar, 
+  Plus,
+  Users,
+  Eye,
+  Filter,
+  Star,
+  MapPin,
+  DollarSign,
+  Clock
+} from "lucide-react"
+import Link from "next/link"
+import { SkeletonList } from "@/components/ui/skeleton"
+
+interface CompanyProfile {
+  name?: string
+  industry?: string
+  size?: string
+  location?: string
+  website?: string
+}
+
+export default function CompanyDashboard() {
+  const { data: session, status } = useSession()
+  const router = useRouter()
+  const [profile, setProfile] = useState<CompanyProfile | null>(null)
+  interface Candidate {
+    id: number
+    name: string
+    title: string
+    location: string
+    experience: string
+    skills: string[]
+    availability: string
+    salaryRange: string
+    image: string | null
+  }
+  
+  const [candidates, setCandidates] = useState<Candidate[]>([])
+  const [loading, setLoading] = useState(true)
+  const [searchQuery, setSearchQuery] = useState("")
+
+  useEffect(() => {
+    if (status === "loading") return
+    
+    if (!session) {
+      router.push("/auth/signin")
+      return
+    }
+
+    if (session.user.role !== "COMPANY") {
+      router.push("/dashboard/job-seeker")
+      return
+    }
+
+    // Fetch profile and candidates data
+    fetchData()
+  }, [session, status, router])
+
+  const fetchData = async () => {
+    try {
+      const [profileResponse, candidatesResponse] = await Promise.all([
+        fetch("/api/profile/company"),
+        fetch("/api/candidates")
+      ])
+
+      if (profileResponse.ok) {
+        const profileData = await profileResponse.json()
+        setProfile(profileData)
+      }
+
+      if (candidatesResponse.ok) {
+        const candidatesData = await candidatesResponse.json()
+        setCandidates(candidatesData)
+      }
+    } catch (error) {
+      console.error("Error fetching data:", error)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (status === "loading" || loading) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
+        <DashboardNav userType="company" />
+        <main className="container mx-auto px-4 py-8">
+          <SkeletonList />
+        </main>
+      </div>
+    )
+  }
+
+  // Mock candidates data for demo
+  const mockCandidates = [
+    {
+      id: 1,
+      name: "Sarah Johnson",
+      title: "Senior Frontend Developer",
+      location: "San Francisco, CA",
+      experience: "5+ years",
+      skills: ["React", "TypeScript", "Node.js"],
+      availability: "OPEN",
+      salaryRange: "$120k - $150k",
+      image: null
+    },
+    {
+      id: 2,
+      name: "Michael Chen",
+      title: "Full Stack Engineer",
+      location: "Remote",
+      experience: "3+ years",
+      skills: ["Python", "Django", "React"],
+      availability: "ACTIVELY_SEARCHING",
+      salaryRange: "$90k - $120k",
+      image: null
+    },
+    {
+      id: 3,
+      name: "Emily Rodriguez",
+      title: "UX/UI Designer",
+      location: "New York, NY",
+      experience: "4+ years",
+      skills: ["Figma", "Adobe XD", "Prototyping"],
+      availability: "OPEN",
+      salaryRange: "$80k - $110k",
+      image: null
+    }
+  ]
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
+      <DashboardNav userType="company" />
+
+      <div className="container mx-auto px-4 py-8">
+        <div className="mb-8">
+          <h1 className="text-3xl md:text-4xl font-bold gradient-text-primary mb-2">
+            Welcome back, {profile?.name || session?.user?.name}!
+          </h1>
+          <p className="text-muted-foreground">Find and connect with top talent for your company.</p>
+        </div>
+
+        <div className="grid lg:grid-cols-4 gap-8">
+          {/* Company Overview */}
+          <div className="lg:col-span-1">
+            <Card className="modern-card">
+              <CardHeader>
+                <CardTitle className="flex items-center justify-between">
+                  Company Profile
+                  <Link href="/dashboard/company/profile">
+                    <Button variant="ghost" size="sm">
+                      <Building className="w-4 h-4" />
+                    </Button>
+                  </Link>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="text-center">
+                  <div className="w-16 h-16 bg-primary/10 rounded-lg flex items-center justify-center mx-auto mb-4">
+                    <Building className="w-8 h-8 text-primary" />
+                  </div>
+                  <h3 className="font-semibold text-lg text-foreground">{profile?.name || session?.user?.name}</h3>
+                  <p className="text-muted-foreground">{profile?.industry || "Add industry"}</p>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center text-sm text-muted-foreground">
+                    <Users className="w-4 h-4 mr-2" />
+                    {profile?.size || "Add company size"}
+                  </div>
+                  <div className="flex items-center text-sm text-muted-foreground">
+                    <MapPin className="w-4 h-4 mr-2" />
+                    {profile?.location || "Add location"}
+                  </div>
+                  <div className="flex items-center text-sm text-muted-foreground">
+                    <Building className="w-4 h-4 mr-2" />
+                    {profile?.website || "Add website"}
+                  </div>
+                </div>
+
+                <Link href="/dashboard/company/profile">
+                  <Button className="w-full btn-gradient" >
+                    <Plus className="w-4 h-4 mr-2" />
+                    Complete Profile
+                  </Button>
+                </Link>
+              </CardContent>
+            </Card>
+
+            {/* Quick Stats */}
+            <div className="grid grid-cols-2 gap-3 mt-6">
+              <div className="modern-card p-4 text-center">
+                <div className="text-sm text-muted-foreground">Active Jobs</div>
+                <div className="text-2xl font-bold text-foreground">0</div>
+              </div>
+              <div className="modern-card p-4 text-center">
+                <div className="text-sm text-muted-foreground">Applications</div>
+                <div className="text-2xl font-bold text-foreground">0</div>
+              </div>
+              <div className="modern-card p-4 text-center">
+                <div className="text-sm text-muted-foreground">Interviews</div>
+                <div className="text-2xl font-bold text-foreground">0</div>
+              </div>
+              <div className="modern-card p-4 text-center">
+                <div className="text-sm text-muted-foreground">Messages</div>
+                <div className="text-2xl font-bold text-foreground">0</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Main Content */}
+          <div className="lg:col-span-3">
+            <Tabs defaultValue="candidates" className="space-y-6">
+              <TabsList className="grid w-full grid-cols-4">
+                <TabsTrigger value="candidates">Find Candidates</TabsTrigger>
+                <TabsTrigger value="jobs">My Jobs</TabsTrigger>
+                <TabsTrigger value="messages">Messages</TabsTrigger>
+                <TabsTrigger value="interviews">Interviews</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="candidates" className="space-y-6">
+                {/* Search and Filters */}
+                <Card className="modern-card">
+                  <CardHeader>
+                    <CardTitle>Find the Perfect Candidates</CardTitle>
+                    <CardDescription>
+                      Search and filter through our talent pool
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="flex flex-col md:flex-row md:items-center md:space-x-4">
+                      <div className="flex-1">
+                        <div className="relative">
+                          <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+                          <Input
+                            placeholder="Search by skills, title, or location..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="pl-10 input-modern"
+                          />
+                        </div>
+                      </div>
+                      <div className="mt-3 md:mt-0 flex items-center space-x-2">
+                        <Button variant="outline" className="flex items-center">
+                          <Filter className="w-4 h-4 mr-2" />
+                          Filters
+                        </Button>
+                        <Button variant="ghost" size="sm">Advanced</Button>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* Candidates List */}
+                <div className="space-y-4">
+                  {mockCandidates.map((candidate) => (
+                    <Card key={candidate.id} className="modern-card hover:shadow-lg transition-shadow">
+                      <CardContent className="p-6">
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-start space-x-4">
+                            <Avatar className="h-12 w-12">
+                              <AvatarImage src={candidate.image || ""} />
+                              <AvatarFallback>
+                                {candidate.name.split(' ').map(n => n[0]).join('')}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div className="flex-1">
+                              <div className="flex items-center space-x-2 mb-1">
+                                <h3 className="font-semibold text-lg text-foreground">{candidate.name}</h3>
+                                {candidate.availability === "ACTIVELY_SEARCHING" && (
+                                  <Badge variant="secondary" className="bg-green-100 text-green-700">
+                                    Actively Searching
+                                  </Badge>
+                                )}
+                              </div>
+                              <p className="text-muted-foreground mb-2">{candidate.title}</p>
+                              <div className="flex items-center space-x-4 text-sm text-muted-foreground mb-3">
+                                <div className="flex items-center">
+                                  <MapPin className="w-4 h-4 mr-1" />
+                                  {candidate.location}
+                                </div>
+                                <div className="flex items-center">
+                                  <Clock className="w-4 h-4 mr-1" />
+                                  {candidate.experience}
+                                </div>
+                                <div className="flex items-center">
+                                  <DollarSign className="w-4 h-4 mr-1" />
+                                  {candidate.salaryRange}
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap gap-2">
+                                {candidate.skills.map((skill, index) => (
+                                  <Badge key={index} variant="outline" className="text-xs">
+                                    {skill}
+                                  </Badge>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center space-x-2">
+                            <Button variant="ghost" size="sm">
+                              <Star className="w-4 h-4" />
+                            </Button>
+                            <Link href={`/dashboard/company/candidates/${candidate.id}`}>
+                              <Button variant="outline" size="sm">
+                                <Eye className="w-4 h-4 mr-2" />
+                                View Profile
+                              </Button>
+                            </Link>
+                            <Link href={`/dashboard/company/messages?candidate=${candidate.id}`}>
+                              <Button size="sm" className="btn-gradient">
+                                <MessageSquare className="w-4 h-4 mr-2" />
+                                Message
+                              </Button>
+                            </Link>
+                          </div>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+
+                {/* Load More */}
+                <div className="text-center">
+                  <Button variant="outline" className="px-6">Load More Candidates</Button>
+                </div>
+              </TabsContent>
+
+              <TabsContent value="jobs">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center justify-between">
+                      Job Postings
+                      <Link href="/dashboard/company/jobs/new">
+                        <Button>
+                          <Plus className="w-4 h-4 mr-2" />
+                          Post New Job
+                        </Button>
+                      </Link>
+                    </CardTitle>
+                    <CardDescription>
+                      Manage your job postings and applications
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-center py-8">
+                      <Building className="w-12 h-12 text-slate-400 mx-auto mb-4" />
+                      <p className="text-slate-600">No job postings yet</p>
+                      <p className="text-sm text-slate-500 mt-1">
+                        Create your first job posting to start receiving applications
+                      </p>
+                      <Link href="/dashboard/company/jobs/new">
+                        <Button className="mt-4">
+                          <Plus className="w-4 h-4 mr-2" />
+                          Post Your First Job
+                        </Button>
+                      </Link>
+                    </div>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="messages">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Messages</CardTitle>
+                    <CardDescription>
+                      Direct messages with candidates
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-center py-8">
+                      <MessageSquare className="w-12 h-12 text-slate-400 mx-auto mb-4" />
+                      <p className="text-slate-600">No messages yet</p>
+                      <p className="text-sm text-slate-500 mt-1">
+                        Start conversations with candidates you&apos;re interested in
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+
+              <TabsContent value="interviews">
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Interviews</CardTitle>
+                    <CardDescription>
+                      Scheduled and upcoming interviews
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="text-center py-8">
+                      <Calendar className="w-12 h-12 text-slate-400 mx-auto mb-4" />
+                      <p className="text-slate-600">No interviews scheduled</p>
+                      <p className="text-sm text-slate-500 mt-1">
+                        Scheduled interviews will appear here
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </TabsContent>
+            </Tabs>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
