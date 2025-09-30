@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -23,7 +24,9 @@ import {
   Star,
   MapPin,
   DollarSign,
-  Clock
+  Clock,
+  Briefcase,
+  GraduationCap
 } from "lucide-react"
 import Link from "next/link"
 import { SkeletonList } from "@/components/ui/skeleton"
@@ -34,11 +37,14 @@ interface CompanyProfile {
   size?: string
   location?: string
   website?: string
+  logoUrl?: string | null
 }
 
-type Candidate = JobSeeker & {
+type Candidate = Omit<JobSeeker, 'experiences' | 'educations'> & {
   user: { name: string | null; image: string | null }
-  skills: { skill: Skill }[]
+  skills: { skill: Skill, level: string }[]
+  experiences: { id: string; title: string; company: string; startDate: string; endDate: string | null }[]
+  educations: { id: string; institution: string; degree: string; endDate: string | null }[]
 }
 
 interface DashboardStats {
@@ -58,6 +64,7 @@ export default function CompanyDashboard() {
   })
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
+  const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null)
 
   useEffect(() => {
     if (status === "loading") return
@@ -148,9 +155,12 @@ export default function CompanyDashboard() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="text-center">
-                  <div className="w-16 h-16 bg-primary/10 rounded-lg flex items-center justify-center mx-auto mb-4">
-                    <Building className="w-8 h-8 text-primary" />
-                  </div>
+                  <Avatar className="h-28 w-28 mx-auto mb-2 rounded-lg">
+                    <AvatarImage src={profile?.logoUrl || ""} alt={profile?.name || "Company Logo"} />
+                    <AvatarFallback className="rounded-lg bg-primary/10">
+                      <Building className="w-10 h-10 text-primary" />
+                    </AvatarFallback>
+                  </Avatar>
                   <h3 className="font-semibold text-lg text-foreground">{profile?.name || session?.user?.name}</h3>
                   <p className="text-muted-foreground">{profile?.industry || "Add industry"}</p>
                 </div>
@@ -171,7 +181,7 @@ export default function CompanyDashboard() {
                 </div>
 
                 <Link href="/dashboard/company/profile">
-                  <Button className="w-full btn-gradient" >
+                  <Button className="w-full mt-3 mb-2 btn-gradient" >
                     <Plus className="w-4 h-4 mr-2" />
                     Complete Profile
                   </Button>
@@ -296,12 +306,14 @@ export default function CompanyDashboard() {
                             <Button variant="ghost" size="sm">
                               <Star className="w-4 h-4" />
                             </Button>
-                            <Link href={`/dashboard/company/candidates/${candidate.id}`}>
-                              <Button variant="outline" size="sm">
-                                <Eye className="w-4 h-4 mr-2" />
-                                View Profile
-                              </Button>
-                            </Link>
+                            <Button 
+                              variant="outline" 
+                              size="sm"
+                              onClick={() => setSelectedCandidate(candidate)}
+                            >
+                              <Eye className="w-4 h-4 mr-2" />
+                              View Profile
+                            </Button>
                             <Link href={`/dashboard/company/messages?candidate=${candidate.id}`}>
                               <Button size="sm" className="btn-gradient">
                                 <MessageSquare className="w-4 h-4 mr-2" />
@@ -397,6 +409,77 @@ export default function CompanyDashboard() {
             </Tabs>
           </div>
         </div>
+
+        {selectedCandidate && (
+          <Dialog open={!!selectedCandidate} onOpenChange={(isOpen) => !isOpen && setSelectedCandidate(null)}>
+            <DialogContent className="sm:max-w-2xl">
+              <DialogHeader>
+                <div className="flex items-start space-x-4">
+                  <Avatar className="h-16 w-16">
+                    <AvatarImage src={selectedCandidate.user.image || ""} />
+                    <AvatarFallback>
+                      {selectedCandidate.user.name?.split(' ').map(n => n[0]).join('')}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div>
+                    <DialogTitle className="text-2xl">{selectedCandidate.user.name}</DialogTitle>
+                    <DialogDescription>{selectedCandidate.title}</DialogDescription>
+                    <div className="flex items-center space-x-4 text-sm text-muted-foreground mt-2">
+                      <div className="flex items-center"><MapPin className="w-4 h-4 mr-1" />{selectedCandidate.location}</div>
+                      <div className="flex items-center"><Clock className="w-4 h-4 mr-1" />{selectedCandidate.experienceLevel}</div>
+                    </div>
+                  </div>
+                </div>
+              </DialogHeader>
+              <div className="py-4 space-y-6 max-h-[70vh] overflow-y-auto pr-2">
+                <div>
+                  <h4 className="font-semibold mb-2">About</h4>
+                  <p className="text-sm text-muted-foreground">{selectedCandidate.bio}</p>
+                </div>
+
+                <div>
+                  <h4 className="font-semibold mb-2">Skills</h4>
+                  <div className="flex flex-wrap gap-2">
+                    {selectedCandidate.skills.map(({ skill, level }) => (
+                      <Badge key={skill.id} variant="secondary" className="text-xs">
+                        {skill.name} <span className="text-muted-foreground/70 ml-1.5 capitalize">({level.toLowerCase()})</span>
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+
+                {selectedCandidate.experiences?.length > 0 && (
+                  <div>
+                    <h4 className="font-semibold mb-2 flex items-center"><Briefcase className="w-4 h-4 mr-2" />Work Experience</h4>
+                    <div className="space-y-3">
+                      {selectedCandidate.experiences.map((exp: any) => (
+                        <div key={exp.id} className="text-sm">
+                          <p className="font-medium">{exp.title} at {exp.company}</p>
+                          <p className="text-xs text-muted-foreground">{new Date(exp.startDate).getFullYear()} - {exp.endDate ? new Date(exp.endDate).getFullYear() : 'Present'}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedCandidate.educations?.length > 0 && (
+                  <div>
+                    <h4 className="font-semibold mb-2 flex items-center"><GraduationCap className="w-4 h-4 mr-2" />Education</h4>
+                    <div className="space-y-3">
+                      {selectedCandidate.educations.map((edu: any) => (
+                        <div key={edu.id} className="text-sm">
+                          <p className="font-medium">{edu.institution}</p>
+                          <p className="text-xs text-muted-foreground">{edu.degree} {edu.endDate ? `(${new Date(edu.endDate).getFullYear()})` : ''}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
+
       </div>
     </div>
   )

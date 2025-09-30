@@ -90,7 +90,12 @@ export async function GET(request: NextRequest) {
           orderBy: {
             startDate: "desc"
           },
-          take: 1
+        },
+        educations: {
+          orderBy: {
+            endDate: "desc"
+          },
+          take: 1,
         }
       },
       orderBy: {
