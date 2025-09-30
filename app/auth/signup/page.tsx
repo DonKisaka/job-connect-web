@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Users, Mail, Lock, AlertCircle, User, Building } from "lucide-react"
 import Link from "next/link"
 
-export default function SignUpPage() {
+function SignUpForm() {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -23,12 +23,12 @@ export default function SignUpPage() {
   const searchParams = useSearchParams()
 
   // Set initial role from URL params
-  useState(() => {
+  useEffect(() => {
     const roleParam = searchParams.get("role")
     if (roleParam === "company") {
       setRole("COMPANY")
     }
-  })
+  }, [searchParams])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -217,5 +217,13 @@ export default function SignUpPage() {
         </Card>
       </div>
     </div>
+  )
+}
+
+export default function SignUpPage() {
+  return (
+    <Suspense fallback={<div>Loading...</div>}>
+      <SignUpForm />
+    </Suspense>
   )
 }
