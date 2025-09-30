@@ -1,3 +1,5 @@
+'use client'
+
 import { useSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -12,17 +14,34 @@ import {
   MessageSquare,
   Send,
   Search,
-  User,
   Clock,
   MoreVertical,
-  Calendar,
-  Phone
+  Calendar
 } from "lucide-react"
 
 export default function CompanyMessages() {
   const { data: session, status } = useSession()
   const router = useRouter()
-  const [selectedConversation, setSelectedConversation] = useState<any>(null)
+
+  // Define types for better type safety
+  type Message = {
+    id: number
+    sender: "company" | "candidate"
+    content: string
+    timestamp: string
+  }
+
+  type Conversation = {
+    id: number
+    candidate: string
+    candidateAvatar: string | null
+    title: string
+    lastMessage: string
+    timestamp: string
+    unread: boolean
+    messages: Message[]
+  }
+  const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
   const [newMessage, setNewMessage] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
 
@@ -40,7 +59,7 @@ export default function CompanyMessages() {
     }
   }, [session, status, router])
 
-  const conversations = [
+  const conversations: Conversation[] = [
     {
       id: 1,
       candidate: "Sarah Johnson",
@@ -51,7 +70,13 @@ export default function CompanyMessages() {
       unread: true,
       messages: [
         { id: 1, sender: "company", content: "Hi Sarah! We reviewed your profile and are impressed with your React experience.", timestamp: "Yesterday 2:30 PM" },
-        { id: 2, sender: "candidate", content: "Thank you for reaching out! I'm very interested in learning more about the position.", timestamp: "Yesterday 3:15 PM" },
+        {
+          id: 2,
+          sender: "candidate",
+          content:
+            "Thank you for reaching out! I'm very interested in learning more about the position.",
+          timestamp: "Yesterday 3:15 PM"
+        },
         { id: 3, sender: "company", content: "Great! Would you be available for a quick call this week to discuss the role?", timestamp: "2 hours ago" }
       ]
     },
@@ -64,8 +89,18 @@ export default function CompanyMessages() {
       timestamp: "1 day ago",
       unread: false,
       messages: [
-        { id: 1, sender: "candidate", content: "I saw your job posting and I'm very interested in the opportunity.", timestamp: "2 days ago 10:00 AM" },
-        { id: 2, sender: "company", content: "Thanks for your interest Michael! We'd love to learn more about your background.", timestamp: "1 day ago" }
+        {
+          id: 1,
+          sender: "candidate",
+          content: "I saw your job posting and I'm very interested in the opportunity.",
+          timestamp: "2 days ago 10:00 AM"
+        },
+        {
+          id: 2,
+          sender: "company",
+          content: "Thanks for your interest Michael! We'd love to learn more about your background.",
+          timestamp: "1 day ago"
+        }
       ]
     },
     {
@@ -77,8 +112,18 @@ export default function CompanyMessages() {
       timestamp: "3 days ago",
       unread: false,
       messages: [
-        { id: 1, sender: "company", content: "Hi Emily, we came across your profile and are interested in your design experience.", timestamp: "4 days ago" },
-        { id: 2, sender: "candidate", content: "I'd be happy to show you my portfolio and discuss how I can contribute to your team.", timestamp: "3 days ago" }
+        {
+          id: 1,
+          sender: "company",
+          content: "Hi Emily, we came across your profile and are interested in your design experience.",
+          timestamp: "4 days ago"
+        },
+        {
+          id: 2,
+          sender: "candidate",
+          content: "I'd be happy to show you my portfolio and discuss how I can contribute to your team.",
+          timestamp: "3 days ago"
+        }
       ]
     }
   ]
@@ -86,7 +131,7 @@ export default function CompanyMessages() {
   const handleSendMessage = () => {
     if (!newMessage.trim() || !selectedConversation) return
 
-    const newMsg = { id: Date.now(), sender: "company", content: newMessage, timestamp: "Just now" }
+    const newMsg: Message = { id: Date.now(), sender: "company", content: newMessage, timestamp: "Just now" }
     setSelectedConversation({ ...selectedConversation, messages: [...selectedConversation.messages, newMsg] })
     setNewMessage("")
   }
@@ -174,7 +219,7 @@ export default function CompanyMessages() {
 
                   <CardContent className="flex-1 overflow-y-auto p-4">
                     <div className="space-y-4">
-                      {selectedConversation.messages.map((message: any) => (
+                      {selectedConversation.messages.map((message: Message) => (
                         <div key={message.id} className={`flex ${message.sender === 'company' ? 'justify-end' : 'justify-start'}`}>
                           <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${message.sender === 'company' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-primary dark:text-white'}`}>
                             <p className="text-sm">{message.content}</p>

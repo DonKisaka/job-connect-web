@@ -1,13 +1,22 @@
 import type { Config } from "tailwindcss"
+import tailwindcssAnimate from "tailwindcss-animate"
 
 const config = {
   darkMode: ["class"],
-  content: [
-    './pages/**/*.{ts,tsx}',
-    './components/**/*.{ts,tsx}',
-    './app/**/*.{ts,tsx}',
-    './src/**/*.{ts,tsx}',
-  ],
+  content: {    
+    files: [
+      "./pages/**/*.{ts,tsx}",
+      "./components/**/*.{ts,tsx}",
+      "./app/**/*.{ts,tsx}",
+      "./src/**/*.{ts,tsx}",
+    ],
+    transform: (content: string) => {
+      // This is a workaround for a react-day-picker issue.
+      // See: https://github.com/gpbl/react-day-picker/issues/2062
+      if (content.includes("rdp-v6")) return content // V6 has no issues
+      return content.replace(/--rdp-spacing-([\d.]+)/g, "theme(spacing.$1)")
+    },
+  },
   prefix: "",
   theme: {
     container: {
@@ -74,7 +83,7 @@ const config = {
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [tailwindcssAnimate],
 } satisfies Config
 
 export default config
