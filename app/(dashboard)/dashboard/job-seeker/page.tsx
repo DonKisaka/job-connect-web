@@ -28,15 +28,39 @@ export default function JobSeekerDashboard() {
   const { data: session, status } = useSession()
   const router = useRouter()
   type JobSeekerProfile = {
+    image?: string
     title?: string
     location?: string
     salaryMin?: number
     salaryMax?: number
     availability?: "OPEN" | "ACTIVELY_SEARCHING" | "NOT_LOOKING"
-    // Add other fields as needed
+    workExperiences?: any[]
+    skills?: any[]
+  }
+
+  type DashboardStats = {
+    profileViews: number
+    messages: number
+    interviewRequests: number
+    applications: number
+  }
+
+  type Activity = {
+    id: string
+    type: 'PROFILE_VIEW' | 'MESSAGE' | 'INTERVIEW'
+    companyName: string
+    timestamp: string
+    description: string
   }
 
   const [profile, setProfile] = useState<JobSeekerProfile | null>(null)
+  const [stats, setStats] = useState<DashboardStats>({
+    profileViews: 0,
+    messages: 0,
+    interviewRequests: 0,
+    applications: 0,
+  })
+  const [activities, setActivities] = useState<Activity[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -52,23 +76,26 @@ export default function JobSeekerDashboard() {
       return
     }
 
-    // Fetch profile data
-    fetchProfile()
-  }, [session, status, router])
-
-  const fetchProfile = async () => {
-    try {
-      const response = await fetch("/api/profile/job-seeker")
-      if (response.ok) {
-        const data = await response.json()
-        setProfile(data)
+    const fetchDashboardData = async () => {
+      setLoading(true)
+      try {
+        const response = await fetch("/api/dashboard/job-seeker")
+        if (response.ok) {
+          const data = await response.json()
+          setProfile(data.profile)
+          setStats(data.stats)
+          setActivities(data.activities)
+        } else {
+          console.error("Failed to fetch dashboard data")
+        }
+      } catch (error) {
+        console.error("Error fetching dashboard data:", error)
+      } finally {
+        setLoading(false)
       }
-    } catch (error) {
-      console.error("Error fetching profile:", error)
-    } finally {
-      setLoading(false)
     }
-  }
+    fetchDashboardData()
+  }, [session, status, router])
 
   if (status === "loading" || loading) {
     return (
@@ -78,6 +105,49 @@ export default function JobSeekerDashboard() {
           <SkeletonList />
         </main>
       </div>
+    )
+  }
+
+  const RecommendedActions = ({ profile }: { profile: JobSeekerProfile | null }) => {
+    const actions = []
+    if (!profile?.image) {
+      actions.push({ icon: User, text: "Add a professional photo", link: "/dashboard/job-seeker/profile" })
+    }
+    if (!profile?.workExperiences || profile.workExperiences.length === 0) {
+      actions.push({ icon: Building, text: "Add work experience", link: "/dashboard/job-seeker/profile" })
+    }
+    if (!profile?.skills || profile.skills.length === 0) {
+      actions.push({ icon: Plus, text: "Add skills and expertise", link: "/dashboard/job-seeker/profile" })
+    }
+
+    if (actions.length === 0) {
+      return null
+    }
+
+    return (
+      <Card className="modern-card">
+        <CardHeader>
+          <CardTitle>Recommended Actions</CardTitle>
+          <CardDescription>
+            Complete these steps to improve your profile
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="space-y-3">
+            {actions.map((action, index) => (
+              <div key={index} className="flex items-center justify-between p-3 border rounded-lg">
+                <div className="flex items-center space-x-3">
+                  <action.icon className="w-5 h-5 text-primary" />
+                  <span className="text-sm">{action.text}</span>
+                </div>
+                <Link href={action.link}>
+                  <Button size="sm" className="btn-gradient">Add</Button>
+                </Link>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
     )
   }
 
@@ -110,7 +180,7 @@ export default function JobSeekerDashboard() {
               <CardContent className="space-y-4">
                 <div className="text-center">
                   <Avatar className="h-20 w-20 mx-auto mb-4">
-                    <AvatarImage src={session?.user?.image || ""} />
+                    <AvatarImage src={profile?.image || session?.user?.image || ""} alt={session?.user?.name || "User"} />
                     <AvatarFallback className="text-lg">
                       {session?.user?.name?.charAt(0) || "U"}
                     </AvatarFallback>
@@ -169,19 +239,19 @@ export default function JobSeekerDashboard() {
             <div className="grid grid-cols-2 gap-3 mt-6">
               <div className="modern-card p-4 text-center">
                 <div className="text-sm text-muted-foreground">Profile Views</div>
-                <div className="text-2xl font-bold text-foreground">12</div>
+                <div className="text-2xl font-bold text-foreground">{stats.profileViews}</div>
               </div>
               <div className="modern-card p-4 text-center">
                 <div className="text-sm text-muted-foreground">Messages</div>
-                <div className="text-2xl font-bold text-foreground">3</div>
+                <div className="text-2xl font-bold text-foreground">{stats.messages}</div>
               </div>
               <div className="modern-card p-4 text-center">
                 <div className="text-sm text-muted-foreground">Interview Requests</div>
-                <div className="text-2xl font-bold text-foreground">1</div>
+                <div className="text-2xl font-bold text-foreground">{stats.interviewRequests}</div>
               </div>
               <div className="modern-card p-4 text-center">
                 <div className="text-sm text-muted-foreground">Applications</div>
-                <div className="text-2xl font-bold text-foreground">5</div>
+                <div className="text-2xl font-bold text-foreground">{stats.applications}</div>
               </div>
             </div>
           </div>
@@ -207,71 +277,36 @@ export default function JobSeekerDashboard() {
                   </CardHeader>
                   <CardContent>
                     <div className="space-y-4">
-                      <div className="flex items-start space-x-3 p-3 bg-blue-50/60 dark:bg-blue-900/30 rounded-lg">
-                        <div className="w-2 h-2 bg-blue-600 rounded-full mt-2"></div>
-                        <div>
-                          <p className="text-sm font-medium">Profile viewed by TechCorp</p>
-                          <p className="text-xs text-muted-foreground">2 hours ago</p>
-                        </div>
-                      </div>
-                      <div className="flex items-start space-x-3 p-3 bg-green-50/60 dark:bg-green-900/20 rounded-lg">
-                        <div className="w-2 h-2 bg-green-600 rounded-full mt-2"></div>
-                        <div>
-                          <p className="text-sm font-medium">New message from StartupXYZ</p>
-                          <p className="text-xs text-muted-foreground">1 day ago</p>
-                        </div>
-                      </div>
-                      <div className="flex items-start space-x-3 p-3 bg-orange-50/60 dark:bg-orange-900/20 rounded-lg">
-                        <div className="w-2 h-2 bg-orange-600 rounded-full mt-2"></div>
-                        <div>
-                          <p className="text-sm font-medium">Interview scheduled with InnovateLab</p>
-                          <p className="text-xs text-muted-foreground">3 days ago</p>
-                        </div>
-                      </div>
+                      {activities.length > 0 ? (
+                        activities.map((activity) => {
+                          const colors = {
+                            PROFILE_VIEW: "bg-blue-50/60 dark:bg-blue-900/30",
+                            MESSAGE: "bg-green-50/60 dark:bg-green-900/20",
+                            INTERVIEW: "bg-orange-50/60 dark:bg-orange-900/20",
+                          };
+                          const dotColors = {
+                            PROFILE_VIEW: "bg-blue-600",
+                            MESSAGE: "bg-green-600",
+                            INTERVIEW: "bg-orange-600",
+                          };
+                          return (
+                            <div key={activity.id} className={`flex items-start space-x-3 p-3 ${colors[activity.type]} rounded-lg`}>
+                              <div className={`w-2 h-2 ${dotColors[activity.type]} rounded-full mt-2`}></div>
+                              <div>
+                                <p className="text-sm font-medium">{activity.description}</p>
+                                <p className="text-xs text-muted-foreground">{activity.timestamp}</p>
+                              </div>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <p className="text-sm text-muted-foreground text-center py-4">No recent activity.</p>
+                      )}
                     </div>
                   </CardContent>
                 </Card>
 
-                {/* Recommended Actions */}
-                <Card className="modern-card">
-                  <CardHeader>
-                    <CardTitle>Recommended Actions</CardTitle>
-                    <CardDescription>
-                      Complete these steps to improve your profile
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between p-3 border rounded-lg">
-                        <div className="flex items-center space-x-3">
-                          <User className="w-5 h-5 text-primary" />
-                          <span className="text-sm">Add a professional photo</span>
-                        </div>
-                        <Link href="/dashboard/job-seeker/profile">
-                          <Button size="sm" className="btn-gradient">Add</Button>
-                        </Link>
-                      </div>
-                      <div className="flex items-center justify-between p-3 border rounded-lg">
-                        <div className="flex items-center space-x-3">
-                          <Building className="w-5 h-5 text-primary" />
-                          <span className="text-sm">Add work experience</span>
-                        </div>
-                        <Link href="/dashboard/job-seeker/profile">
-                          <Button size="sm" className="btn-gradient">Add</Button>
-                        </Link>
-                      </div>
-                      <div className="flex items-center justify-between p-3 border rounded-lg">
-                        <div className="flex items-center space-x-3">
-                          <Plus className="w-5 h-5 text-primary" />
-                          <span className="text-sm">Add skills and expertise</span>
-                        </div>
-                        <Link href="/dashboard/job-seeker/profile">
-                          <Button size="sm" className="btn-gradient">Add</Button>
-                        </Link>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
+                <RecommendedActions profile={profile} />
               </TabsContent>
 
               <TabsContent value="messages">
