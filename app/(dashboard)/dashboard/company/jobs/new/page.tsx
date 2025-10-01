@@ -1,7 +1,8 @@
 "use client"
 
 import { useSession } from "next-auth/react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
+import { toast } from "sonner"
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -29,14 +30,25 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import { motion, AnimatePresence } from "framer-motion"
+import { Job, JobSkill, Skill as PrismaSkill } from "@prisma/client"
+
+interface Skill {
+  name: string;
+  level: "BEGINNER" | "INTERMEDIATE" | "ADVANCED" | "EXPERT";
+}
+
+type JobWithSkills = Job & {
+  skills: (JobSkill & { skill: PrismaSkill })[];
+};
 
 export default function NewJobPosting() {
   const { data: session, status } = useSession()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [isLoading, setIsLoading] = useState(false)
-  const [isDraft, setIsDraft] = useState(true)
-  const [skills, setSkills] = useState<string[]>([])
+  const [skills, setSkills] = useState<Skill[]>([])
   const [newSkill, setNewSkill] = useState("")
+  const [newSkillLevel, setNewSkillLevel] = useState<Skill['level']>("INTERMEDIATE")
 
   // Form state
   const [formData, setFormData] = useState({
@@ -44,7 +56,8 @@ export default function NewJobPosting() {
     department: "",
     location: "",
     workType: "",
-    employmentType: "",
+    employmentType: "FULL_TIME",
+    remoteType: "HYBRID",
     experienceLevel: "",
     salaryMin: "",
     salaryMax: "",
@@ -52,8 +65,6 @@ export default function NewJobPosting() {
     requirements: "",
     benefits: "",
     applicationDeadline: "",
-    isRemote: false,
-    isUrgent: false
   })
 
   useEffect(() => {
@@ -68,7 +79,46 @@ export default function NewJobPosting() {
       router.push("/dashboard/job-seeker")
       return
     }
-  }, [session, status, router])
+
+    const repostJobId = searchParams.get("repostFrom");
+    if (repostJobId) {
+      const fetchJobData = async () => {
+        try {
+          const response = await fetch(`/api/jobs/company/${repostJobId}`);
+          if (!response.ok) {
+            toast.error("Failed to fetch job data for reposting.");
+            return;
+          }
+          const job: JobWithSkills = await response.json();
+
+          setFormData({
+            title: job.title,
+            location: job.location || "",
+            remoteType: job.remoteType,
+            department: job.department || "",
+            employmentType: job.employmentType || "FULL_TIME",
+            experienceLevel: job.experienceLevel || "",
+            salaryMin: job.salaryMin?.toString() || "",
+            salaryMax: job.salaryMax?.toString() || "",
+            applicationDeadline: "", // Reset deadline for new post
+            description: job.description || "",
+            requirements: job.requirements || "",
+            benefits: job.benefits || "",
+            workType: "", // This field is not used
+          });
+
+          // Note: The `JobSkill` model doesn't have a `level`. We'll default it.
+          setSkills(job.skills.map(s => ({ name: s.skill.name, level: "INTERMEDIATE" })));
+          toast.info("Job data has been pre-filled for reposting.");
+
+        } catch (error) {
+          toast.error("An error occurred while fetching job data.");
+        }
+      };
+
+      fetchJobData();
+    }
+  }, [session, status, router, searchParams])
 
   const handleInputChange = (field: string, value: string | boolean) => {
     setFormData(prev => ({
@@ -78,38 +128,42 @@ export default function NewJobPosting() {
   }
 
   const addSkill = () => {
-    if (newSkill.trim() && !skills.includes(newSkill.trim())) {
-      setSkills([...skills, newSkill.trim()])
+    if (newSkill.trim() && !skills.find(s => s.name.toLowerCase() === newSkill.trim().toLowerCase())) {
+      setSkills([...skills, { name: newSkill.trim(), level: newSkillLevel }])
       setNewSkill("")
     }
   }
 
-  const removeSkill = (skillToRemove: string) => {
+  const removeSkill = (skillToRemove: Skill) => {
     setSkills(skills.filter(skill => skill !== skillToRemove))
   }
 
   const handleSubmit = async (publish: boolean = false) => {
     setIsLoading(true)
-    
+
     try {
-      // In a real app, this would be an API call
       const jobData = {
         ...formData,
         skills,
         status: publish ? "active" : "draft",
-        postedDate: publish ? new Date().toISOString() : null,
-        companyId: session?.user?.id
       }
 
-      console.log("Job posting data:", jobData)
-      
-      // Simulate API call
-      await new Promise(resolve => setTimeout(resolve, 1500))
-      
-      // Redirect to jobs page
-      router.push("/dashboard/company/jobs")
+      const response = await fetch('/api/jobs/company', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(jobData),
+      });
+
+      if (response.ok) {
+        toast.success(`Job successfully ${publish ? 'published' : 'saved as draft'}!`)
+        router.push("/dashboard/company/jobs")
+      } else {
+        const errorData = await response.json();
+        toast.error(errorData.message || "Failed to create job posting.")
+      }
     } catch (error) {
       console.error("Error creating job posting:", error)
+      toast.error("An unexpected error occurred.")
     } finally {
       setIsLoading(false)
     }
@@ -154,14 +208,6 @@ export default function NewJobPosting() {
           </div>
           
           <div className="flex items-center space-x-3">
-            <div className="flex items-center space-x-2">
-              <Label htmlFor="draft-mode" className="text-sm">Draft Mode</Label>
-              <Switch
-                id="draft-mode"
-                checked={isDraft}
-                onCheckedChange={setIsDraft}
-              />
-            </div>
             <Button 
               variant="outline" 
               onClick={() => handleSubmit(false)}
@@ -181,7 +227,7 @@ export default function NewJobPosting() {
               ) : (
                 <Sparkles className="w-4 h-4 mr-2" />
               )}
-              {isDraft ? "Publish Job" : "Save & Publish"}
+              Publish Job
             </Button>
           </div>
         </motion.div>
@@ -250,14 +296,14 @@ export default function NewJobPosting() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="workType">Work Type</Label>
-                    <Select value={formData.workType} onValueChange={(value) => handleInputChange("workType", value)}>
+                    <Select value={formData.remoteType} onValueChange={(value) => handleInputChange("remoteType", value)}>
                       <SelectTrigger className="input-modern">
                         <SelectValue placeholder="Select work type" />
                       </SelectTrigger>
                       <SelectContent className="glass-strong">
-                        <SelectItem value="remote">Remote</SelectItem>
-                        <SelectItem value="hybrid">Hybrid</SelectItem>
-                        <SelectItem value="onsite">On-site</SelectItem>
+                        <SelectItem value="REMOTE">Remote</SelectItem>
+                        <SelectItem value="HYBRID">Hybrid</SelectItem>
+                        <SelectItem value="ONSITE">On-site</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -267,11 +313,11 @@ export default function NewJobPosting() {
                       <SelectTrigger className="input-modern">
                         <SelectValue placeholder="Select type" />
                       </SelectTrigger>
-                      <SelectContent className="glass-strong">
-                        <SelectItem value="full-time">Full-time</SelectItem>
-                        <SelectItem value="part-time">Part-time</SelectItem>
-                        <SelectItem value="contract">Contract</SelectItem>
-                        <SelectItem value="internship">Internship</SelectItem>
+                      <SelectContent>
+                        <SelectItem value="FULL_TIME">Full-time</SelectItem>
+                        <SelectItem value="PART_TIME">Part-time</SelectItem>
+                        <SelectItem value="CONTRACT">Contract</SelectItem>
+                        <SelectItem value="INTERNSHIP">Internship</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -284,11 +330,13 @@ export default function NewJobPosting() {
                       <SelectTrigger className="input-modern">
                         <SelectValue placeholder="Select level" />
                       </SelectTrigger>
-                      <SelectContent className="glass-strong">
-                        <SelectItem value="entry">Entry Level (0-2 years)</SelectItem>
-                        <SelectItem value="mid">Mid Level (3-5 years)</SelectItem>
-                        <SelectItem value="senior">Senior Level (5+ years)</SelectItem>
-                        <SelectItem value="lead">Lead/Principal (8+ years)</SelectItem>
+                      <SelectContent>
+                        <SelectItem value="ENTRY">Entry Level</SelectItem>
+                        <SelectItem value="JUNIOR">Junior</SelectItem>
+                        <SelectItem value="MID">Mid-Level</SelectItem>
+                        <SelectItem value="SENIOR">Senior</SelectItem>
+                        <SelectItem value="LEAD">Lead</SelectItem>
+                        <SelectItem value="EXECUTIVE">Executive</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
@@ -325,25 +373,6 @@ export default function NewJobPosting() {
                     onChange={(e) => handleInputChange("applicationDeadline", e.target.value)}
                     className="input-modern"
                   />
-                </div>
-
-                <div className="flex items-center space-x-6">
-                  <div className="flex items-center space-x-2">
-                    <Switch
-                      id="isRemote"
-                      checked={formData.isRemote}
-                      onCheckedChange={(checked) => handleInputChange("isRemote", checked)}
-                    />
-                    <Label htmlFor="isRemote">Remote Friendly</Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <Switch
-                      id="isUrgent"
-                      checked={formData.isUrgent}
-                      onCheckedChange={(checked) => handleInputChange("isUrgent", checked)}
-                    />
-                    <Label htmlFor="isUrgent">Urgent Hiring</Label>
-                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -412,10 +441,21 @@ export default function NewJobPosting() {
                     placeholder="Add a skill (e.g. React, Python, etc.)"
                     value={newSkill}
                     onChange={(e) => setNewSkill(e.target.value)}
-                    onKeyPress={(e) => e.key === "Enter" && addSkill()}
+                    onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addSkill())}
                     className="input-modern flex-1"
                   />
-                  <Button onClick={addSkill} size="sm" className="bg-gradient-to-r from-primary to-primary/90">
+                  <Select value={newSkillLevel} onValueChange={(v: Skill['level']) => setNewSkillLevel(v)}>
+                    <SelectTrigger className="input-modern w-[150px]">
+                      <SelectValue placeholder="Level" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="BEGINNER">Beginner</SelectItem>
+                      <SelectItem value="INTERMEDIATE">Intermediate</SelectItem>
+                      <SelectItem value="ADVANCED">Advanced</SelectItem>
+                      <SelectItem value="EXPERT">Expert</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button onClick={addSkill} size="sm" className="btn-gradient">
                     <Plus className="w-4 h-4" />
                   </Button>
                 </div>
@@ -430,17 +470,18 @@ export default function NewJobPosting() {
                     >
                       {skills.map((skill, index) => (
                         <motion.div
-                          key={skill}
+                          key={skill.name}
                           initial={{ opacity: 0, scale: 0.8 }}
                           animate={{ opacity: 1, scale: 1 }}
                           exit={{ opacity: 0, scale: 0.8 }}
                           transition={{ delay: index * 0.05 }}
-                        >
+                    >
                           <Badge 
                             variant="secondary" 
                             className="px-3 py-1 bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 transition-colors"
                           >
-                            {skill}
+                            <span>{skill.name}</span>
+                            <span className="text-xs opacity-60 ml-1.5 capitalize">({skill.level.toLowerCase()})</span>
                             <button
                               onClick={() => removeSkill(skill)}
                               className="ml-2 hover:text-red-500 transition-colors"
@@ -490,7 +531,7 @@ export default function NewJobPosting() {
                     </div>
                     <div className="flex items-center text-muted-foreground">
                       <Building className="w-4 h-4 mr-2" />
-                      {formData.employmentType || "Employment Type"}
+                      {formData.employmentType?.replace('_', ' ').toLowerCase() || "Employment Type"}
                     </div>
                     <div className="flex items-center text-muted-foreground">
                       <Clock className="w-4 h-4 mr-2" />
@@ -510,19 +551,9 @@ export default function NewJobPosting() {
                   </div>
 
                   <div className="flex flex-wrap gap-2 mt-4">
-                    {formData.workType && (
-                      <Badge variant="outline" className="text-xs">
-                        {formData.workType}
-                      </Badge>
-                    )}
-                    {formData.isRemote && (
-                      <Badge variant="outline" className="text-xs text-blue-600 border-blue-200">
-                        Remote Friendly
-                      </Badge>
-                    )}
-                    {formData.isUrgent && (
-                      <Badge variant="outline" className="text-xs text-red-600 border-red-200">
-                        Urgent
+                    {formData.remoteType && (
+                      <Badge variant="outline" className="text-xs capitalize">
+                        {formData.remoteType.toLowerCase()}
                       </Badge>
                     )}
                   </div>
@@ -542,8 +573,8 @@ export default function NewJobPosting() {
                     <h4 className="font-medium mb-2">Skills</h4>
                     <div className="flex flex-wrap gap-1">
                       {skills.slice(0, 6).map((skill) => (
-                        <Badge key={skill} variant="outline" className="text-xs">
-                          {skill}
+                        <Badge key={skill.name} variant="outline" className="text-xs">
+                          {skill.name}
                         </Badge>
                       ))}
                       {skills.length > 6 && (

@@ -81,7 +81,7 @@ export async function GET(request: NextRequest) {
       where,
       include: {
         user: {
-          select: { name: true, email: true, image: true }
+          select: { id: true, name: true, email: true, image: true }
         },
         skills: {
           include: { skill: true }

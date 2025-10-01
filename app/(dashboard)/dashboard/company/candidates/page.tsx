@@ -12,6 +12,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DashboardNav } from "@/components/layout/dashboard-nav"
 import { SkeletonList } from "@/components/ui/skeleton"
+import { useConversation } from "@/context/ConversationContext"
 import {
   Search,
   Filter,
@@ -26,7 +27,7 @@ import {
 } from "lucide-react"
 
 type Candidate = JobSeeker & {
-  user: { name: string | null; image: string | null; email: string | null };
+  user: { id: string; name: string | null; image: string | null; email: string | null };
   skills: { skill: Skill, level: string }[];
   experiences: Experience[];
   educations: Education[];
@@ -42,6 +43,8 @@ export default function CompanyCandidates() {
   const [locationFilter, setLocationFilter] = useState("all")
   const [experienceFilter, setExperienceFilter] = useState("all")
   const [salaryFilter, setSalaryFilter] = useState("")
+
+  const { setNewConversationInfo } = useConversation();
 
   useEffect(() => {
     if (status === "loading") return
@@ -93,6 +96,15 @@ export default function CompanyCandidates() {
         return <Badge variant="secondary">{availability}</Badge>
     }
   }
+
+  const handleStartConversation = (candidate: Candidate) => {
+    setNewConversationInfo({
+      candidateId: candidate.user.id,
+      name: candidate.user.name,
+      avatar: candidate.user.image,
+    });
+    router.push('/dashboard/company/messages');
+  };
 
   if (status === "loading" || loading) {
     return (
@@ -256,11 +268,7 @@ export default function CompanyCandidates() {
                             <Eye className="w-4 h-4 mr-2" />
                             View Profile
                           </Button>
-                          <Button variant="outline" size="sm">
-                            <Calendar className="w-4 h-4 mr-2" />
-                            Schedule Interview
-                          </Button>
-                          <Button size="sm" className="btn-gradient">
+                          <Button size="sm" className="btn-gradient" onClick={() => handleStartConversation(candidate)}>
                             <MessageSquare className="w-4 h-4 mr-2" />
                             Message
                           </Button>

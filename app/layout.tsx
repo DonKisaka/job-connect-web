@@ -3,6 +3,7 @@ import { Inter } from "next/font/google"
 import "./globals.css"
 import { Providers } from "@/components/providers"
 import { ThemeProvider } from "@/components/providers/theme-provider"
+import { ConversationProvider } from "@/context/ConversationContext"
 
 const inter = Inter({ 
   subsets: ["latin"],
@@ -66,7 +67,9 @@ export default function RootLayout({
         >
           <Providers>
             <div className="relative min-h-screen bg-gradient-to-br from-background via-background to-muted/20">
-              {children}
+              <ConversationProvider>
+                {children}
+              </ConversationProvider>
             </div>
           </Providers>
         </ThemeProvider>

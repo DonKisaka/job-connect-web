@@ -1,6 +1,7 @@
 "use client"
 
-import type { Company } from "@prisma/client"
+import { Company, CompanySize } from "@prisma/client"
+import { toast } from "sonner"
 import { useSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -18,6 +19,7 @@ import { SkeletonList } from "@/components/ui/skeleton"
 import {
   Building,
   Save,
+  MapPin,
   Plus,  
   Users,
   Award,
@@ -28,7 +30,7 @@ import {
   Sparkles,
 } from "lucide-react"
 
-type CompanyProfileData = Company;
+type CompanyProfileData = Partial<Company>;
 
 export default function CompanyProfile() {
   const { data: session, status } = useSession()
@@ -69,15 +71,14 @@ export default function CompanyProfile() {
 
   const calculateProfileCompletion = () => {
     if (!formData) return 0
-    let completed = 0
-    const total = 6
-    if (formData.logoUrl) completed++
-    if (formData.name) completed++
-    if (formData.description) completed++
-    if (formData.industry) completed++
-    if (formData.size) completed++
-    if (formData.website) completed++
-    return Math.round((completed / total) * 100)
+
+    const fieldsToCheck: (keyof CompanyProfileData)[] = [
+      'logoUrl', 'name', 'description', 'industry', 'size', 'location', 'website'
+    ];
+
+    const completedFields = fieldsToCheck.filter(field => !!formData[field]).length;
+
+    return Math.round((completedFields / fieldsToCheck.length) * 100);
   }
 
   const handleSave = async () => {
@@ -92,14 +93,14 @@ export default function CompanyProfile() {
       })
 
       if (response.ok) {
-        alert('Company profile saved successfully!')
+        toast.success('Company profile saved successfully!')
         fetchProfile()
       } else {
-        alert('Failed to save profile.')
+        toast.error('Failed to save profile. Please try again.')
       }
     } catch (e) { 
       console.error(e)
-      alert('Error saving profile.') 
+      toast.error('An unexpected error occurred.') 
     }
     setIsSaving(false)
   }
@@ -147,6 +148,7 @@ export default function CompanyProfile() {
                 <div className="space-y-2 text-left">
                   <div className="flex items-center gap-2"><span>{formData.logoUrl ? <CheckCircle className="text-green-500"/> : <AlertCircle className="text-yellow-500"/>}</span><span>Company Logo</span></div>
                   <div className="flex items-center gap-2"><span>{formData.description ? <CheckCircle className="text-green-500"/> : <AlertCircle className="text-yellow-500"/>}</span><span>Company Description</span></div>
+                  <div className="flex items-center gap-2"><span>{formData.location ? <CheckCircle className="text-green-500"/> : <AlertCircle className="text-yellow-500"/>}</span><span>Location</span></div>
                 </div>
               </CardContent>
             </Card>
@@ -196,11 +198,11 @@ export default function CompanyProfile() {
                         <Select value={formData.size || ''} onValueChange={(v)=>handleInputChange('size', v)}>
                           <SelectTrigger className="input-modern"><SelectValue placeholder="Select size"/></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="STARTUP">Startup (1-10)</SelectItem>
-                            <SelectItem value="SMALL">Small (11-50)</SelectItem>
-                            <SelectItem value="MEDIUM">Medium (51-200)</SelectItem>
-                            <SelectItem value="LARGE">Large (201-500)</SelectItem>
-                            <SelectItem value="ENTERPRISE">Enterprise (500+)</SelectItem>
+                            {Object.values(CompanySize).map((size) => (
+                              <SelectItem key={size} value={size}>
+                                {size.charAt(0) + size.slice(1).toLowerCase()}
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                       </div>
@@ -210,6 +212,10 @@ export default function CompanyProfile() {
                       <div>
                         <Label>Website</Label>
                         <Input value={formData.website || ''} onChange={(e)=>handleInputChange('website', e.target.value)} className="input-modern" />
+                      </div>
+                      <div>
+                        <Label htmlFor="location">Location</Label>
+                        <Input id="location" value={formData.location || ''} onChange={(e) => handleInputChange('location', e.target.value)} className="input-modern" placeholder="e.g. San Francisco, CA" />
                       </div>
                     </div>
                   </div>

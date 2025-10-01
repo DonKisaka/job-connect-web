@@ -73,6 +73,7 @@ export async function POST(request: NextRequest) {
       industry: data.industry,
       size: data.size,
       logoUrl: data.logoUrl,
+      location: data.location,
     }
 
     const updatedProfile = await prisma.company.update({

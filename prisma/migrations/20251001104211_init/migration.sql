@@ -85,6 +85,8 @@ CREATE TABLE "public"."JobSeeker" (
     "title" TEXT,
     "location" TEXT,
     "bio" TEXT,
+    "website" TEXT,
+    "phone" TEXT,
     "resumeUrl" TEXT,
     "salaryMin" INTEGER,
     "salaryMax" INTEGER,
@@ -108,6 +110,7 @@ CREATE TABLE "public"."Company" (
     "industry" TEXT,
     "size" "public"."CompanySize",
     "logoUrl" TEXT,
+    "location" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 

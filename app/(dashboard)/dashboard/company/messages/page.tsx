@@ -2,14 +2,16 @@
 
 import { useSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogDescription } from "@/components/ui/dialog"
 import { Badge } from "@/components/ui/badge"
 import { DashboardNav } from "@/components/layout/dashboard-nav"
-import { SkeletonList } from "@/components/ui/skeleton"
+import { Skeleton, SkeletonList } from "@/components/ui/skeleton"
+import { toast } from "sonner"
 import {
   MessageSquare,
   Send,
@@ -18,32 +20,52 @@ import {
   MoreVertical,
   Calendar
 } from "lucide-react"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useConversation } from "@/context/ConversationContext"
 
-export default function CompanyMessages() {
+interface CompanyMessagesProps {
+  showNav?: boolean;
+}
+
+export default function CompanyMessages({ showNav = true }: CompanyMessagesProps) {
   const { data: session, status } = useSession()
   const router = useRouter()
 
   // Define types for better type safety
   type Message = {
-    id: number
-    sender: "company" | "candidate"
+    id: string
+    senderId: string
+    receiverId: string
     content: string
-    timestamp: string
+    createdAt: string
+    read: boolean
+    sender: { name: string | null; image: string | null; id: string }
+    receiver: { name: string | null; image: string | null; id: string }
   }
 
   type Conversation = {
-    id: number
-    candidate: string
-    candidateAvatar: string | null
-    title: string
+    id: string // This will be the other user's ID
+    name: string | null
+    avatar: string | null
+    role: string
     lastMessage: string
-    timestamp: string
-    unread: boolean
-    messages: Message[]
+    timestamp: Date | undefined
+    unreadCount: number
   }
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
   const [newMessage, setNewMessage] = useState("")
   const [searchQuery, setSearchQuery] = useState("")
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [messages, setMessages] = useState<Message[]>([])
+  const [isConversationsLoading, setIsConversationsLoading] = useState(true)
+  const [isMessagesLoading, setIsMessagesLoading] = useState(false)
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const [isScheduling, setIsScheduling] = useState(false);
+  const newConversationHandled = useRef(false);
+
+  const { newConversationInfo, setNewConversationInfo } = useConversation();
 
   useEffect(() => {
     if (status === "loading") return
@@ -57,90 +79,176 @@ export default function CompanyMessages() {
       router.push("/dashboard/job-seeker")
       return
     }
+
+    fetchConversations()
   }, [session, status, router])
 
-  const conversations: Conversation[] = [
-    {
-      id: 1,
-      candidate: "Sarah Johnson",
-      candidateAvatar: null,
-      title: "Senior Frontend Developer",
-      lastMessage: "Thank you for reaching out! I'm very interested in learning more about the position.",
-      timestamp: "2 hours ago",
-      unread: true,
-      messages: [
-        { id: 1, sender: "company", content: "Hi Sarah! We reviewed your profile and are impressed with your React experience.", timestamp: "Yesterday 2:30 PM" },
-        {
-          id: 2,
-          sender: "candidate",
-          content:
-            "Thank you for reaching out! I'm very interested in learning more about the position.",
-          timestamp: "Yesterday 3:15 PM"
-        },
-        { id: 3, sender: "company", content: "Great! Would you be available for a quick call this week to discuss the role?", timestamp: "2 hours ago" }
-      ]
-    },
-    {
-      id: 2,
-      candidate: "Michael Chen",
-      candidateAvatar: null,
-      title: "Full Stack Engineer",
-      lastMessage: "I saw your job posting and I'm very interested in the opportunity.",
-      timestamp: "1 day ago",
-      unread: false,
-      messages: [
-        {
-          id: 1,
-          sender: "candidate",
-          content: "I saw your job posting and I'm very interested in the opportunity.",
-          timestamp: "2 days ago 10:00 AM"
-        },
-        {
-          id: 2,
-          sender: "company",
-          content: "Thanks for your interest Michael! We'd love to learn more about your background.",
-          timestamp: "1 day ago"
-        }
-      ]
-    },
-    {
-      id: 3,
-      candidate: "Emily Rodriguez",
-      candidateAvatar: null,
-      title: "UX/UI Designer",
-      lastMessage: "I'd be happy to show you my portfolio and discuss how I can contribute to your team.",
-      timestamp: "3 days ago",
-      unread: false,
-      messages: [
-        {
-          id: 1,
-          sender: "company",
-          content: "Hi Emily, we came across your profile and are interested in your design experience.",
-          timestamp: "4 days ago"
-        },
-        {
-          id: 2,
-          sender: "candidate",
-          content: "I'd be happy to show you my portfolio and discuss how I can contribute to your team.",
-          timestamp: "3 days ago"
-        }
-      ]
-    }
-  ]
+  // Separate effect to handle the initial conversation from context
+  // This is now handled inside fetchConversations to prevent loops.
 
-  const handleSendMessage = () => {
+  const fetchConversations = async () => {
+    setIsConversationsLoading(true);
+    try {
+      const response = await fetch('/api/messages');
+      if (response.ok) {
+        const data: Conversation[] = await response.json();
+        setConversations(data);
+
+        if (newConversationInfo && !newConversationHandled.current) {
+          newConversationHandled.current = true; // Mark as handled immediately
+          const existing = data.find(c => c.id === newConversationInfo.candidateId);
+          if (existing) {
+            setSelectedConversation(existing);
+            fetchMessages(existing.id);
+          } else {
+            // This creates a "virtual" conversation that is not in the `data` array yet
+            handleNewConversation(newConversationInfo.candidateId, newConversationInfo.name, newConversationInfo.avatar);
+          }
+        } else if (data.length > 0) {
+          // If no new conversation, or it's already handled, select the first one
+          setSelectedConversation(data[0]);
+          fetchMessages(data[0].id);
+        }
+      } else {
+        toast.error("Failed to fetch conversations.");
+      }
+    } catch (error) {
+      console.error("Error fetching conversations:", error);
+      toast.error("An error occurred while fetching conversations.");
+    } finally {
+      setIsConversationsLoading(false);
+    }
+  };
+
+  const handleNewConversation = (candidateId: string, name: string | null, avatar: string | null) => {
+    const virtualConvo: Conversation = {
+      id: candidateId,
+      name: name,
+      avatar: avatar,
+      role: 'JOB_SEEKER',
+      lastMessage: 'Start the conversation...',
+      timestamp: new Date(),
+      unreadCount: 0,
+    };
+    // Add the new virtual conversation to the list and select it
+    setConversations(prev => [virtualConvo, ...prev.filter(c => c.id !== candidateId)]);
+    setSelectedConversation(virtualConvo);
+    setMessages([]); // It's a new conversation, so there are no messages yet.
+    setNewConversationInfo(null); // Clear the info from context
+  };
+
+  const fetchMessages = async (conversationId: string) => {
+    setIsMessagesLoading(true);
+    try {
+      const response = await fetch(`/api/messages/${conversationId}`);
+      if (response.ok) {
+        const data: Message[] = await response.json();
+        setMessages(data.reverse()); // Reverse to show oldest first
+        // Mark messages as read
+        const markAsReadResponse = await fetch(`/api/messages/${conversationId}`, { method: 'PUT' });
+        if (markAsReadResponse.ok) {
+          // Instead of re-fetching all conversations, just update the local state
+          setConversations(prev => prev.map(c => 
+            c.id === conversationId ? { ...c, unreadCount: 0 } : c
+          ));
+        }
+      } else {
+        toast.error("Failed to fetch messages.");
+      }
+    } catch (error) {
+      console.error("Error fetching messages:", error);
+      toast.error("An error occurred while fetching messages.");
+    } finally {
+      setIsMessagesLoading(false);
+    }
+  };
+
+  const handleSendMessage = async () => {
     if (!newMessage.trim() || !selectedConversation) return
 
-    const newMsg: Message = { id: Date.now(), sender: "company", content: newMessage, timestamp: "Just now" }
-    setSelectedConversation({ ...selectedConversation, messages: [...selectedConversation.messages, newMsg] })
-    setNewMessage("")
+    const receiverId = selectedConversation.id;
+    try {
+      const response = await fetch('/api/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ receiverId, content: newMessage }),
+      });
+
+      if (response.ok) {
+        setNewMessage("");
+        // If this was the first message of a virtual conversation, the conversation now exists on the backend.
+        // We should refetch conversations to get the real one, and then fetch its messages.
+        const isVirtualConversation = !conversations.find(c => c.id === selectedConversation.id && c.lastMessage !== 'Start the conversation...');
+        if (isVirtualConversation) {
+          await fetchConversations(); // This will now include the new conversation
+          // The fetchConversations function will automatically select the first (newest) conversation.
+        } else {
+          // For existing conversations, we can do an optimistic update.
+          const newMessageData = await response.json();
+          setMessages(prev => [...prev, newMessageData]);
+          setConversations(prev => prev.map(c => c.id === receiverId ? { ...c, lastMessage: newMessage, timestamp: new Date() } : c).sort((a, b) => (b.timestamp?.getTime() || 0) - (a.timestamp?.getTime() || 0)));
+        }
+      } else {
+        const errorData = await response.json();
+        toast.error(errorData.message || "Failed to send message.");
+      }
+    } catch (error) {
+      console.error("Error sending message:", error);
+      toast.error("An error occurred while sending the message.");
+    }
   }
 
-  const handleScheduleInterview = () => {
-    alert("Interview scheduling feature coming soon!")
+  useEffect(() => {
+    // Scroll to the bottom of the messages container when messages change
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+
+  const handleScheduleInterview = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setIsScheduling(true);
+    const formData = new FormData(e.currentTarget);
+    const data = Object.fromEntries(formData.entries());
+
+    if (!selectedConversation) return;
+
+    // We need an application to link the interview to.
+    // This is a simplification. In a real app, you'd let the user select which job application this is for.
+    // For now, let's find the first application from this job seeker.
+    const applicationsResponse = await fetch(`/api/applications?jobSeekerId=${selectedConversation.id}`);
+    if (!applicationsResponse.ok) {
+      toast.error("Could not verify candidate's application status.");
+      setIsScheduling(false);
+      return;
+    }
+
+    const applications = await applicationsResponse.json();
+    if (!applications || applications.length === 0) {
+      toast.error("No application found for this candidate. Cannot schedule interview.");
+      setIsScheduling(false);
+      return;
+    }
+    const applicationId = applications[0].id;
+
+    try {
+      const response = await fetch('/api/interviews/company', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...data, jobSeekerId: applications[0].jobSeekerId, applicationId }),
+      });
+
+      if (response.ok) {
+        toast.success("Interview scheduled successfully!");
+        document.getElementById('close-schedule-dialog')?.click(); // Close the dialog
+      } else {
+        toast.error("Failed to schedule interview.");
+      }
+    } finally {
+      setIsScheduling(false);
+    }
   }
 
-  if (status === "loading") {
+  if (status === "loading" || isConversationsLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
         <DashboardNav userType="company" />
@@ -153,41 +261,47 @@ export default function CompanyMessages() {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
-      <DashboardNav userType="company" />
+      {showNav && <DashboardNav userType="company" />}
 
-      <div className="container mx-auto px-4 py-8">
+      <div className="container mx-auto px-4 py-8 flex flex-col h-[calc(100vh-var(--header-height))]">
         <div className="mb-8">
           <h1 className="text-3xl md:text-4xl font-bold gradient-text-primary mb-2">Messages</h1>
           <p className="text-muted-foreground">Connect with candidates and manage your conversations</p>
         </div>
 
-        <div className="grid lg:grid-cols-3 gap-6 h-[calc(100vh-200px)]">
+        <div className="grid lg:grid-cols-3 gap-6 flex-1 min-h-0">
           <div className="lg:col-span-1">
-            <Card className="h-full modern-card">
+            <Card className="h-full flex flex-col modern-card">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
                   Conversations
-                  <Badge variant="secondary">{conversations.filter(c => c.unread).length}</Badge>
+                  <Badge variant="secondary" className="h-6 w-6 shrink-0 rounded-full flex items-center justify-center">{conversations.filter(c => c.unreadCount > 0).length}</Badge>
                 </CardTitle>
                 <div className="relative">
                   <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                   <Input placeholder="Search conversations..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10 input-modern" />
                 </div>
               </CardHeader>
-              <CardContent className="p-0">
+              <CardContent className="p-0 overflow-y-auto flex-1">
                 <div className="space-y-1">
-                  {conversations.map((conversation) => (
-                    <div key={conversation.id} onClick={() => setSelectedConversation(conversation)} className={`p-4 cursor-pointer border-b transition-colors ${selectedConversation?.id === conversation.id ? 'bg-primary/10 border-l-4 border-l-primary/40' : 'hover:bg-accent/40'}`}>
+                  {conversations.filter(c => 
+                    c.name?.toLowerCase().includes(searchQuery.toLowerCase()) || 
+                    c.lastMessage.toLowerCase().includes(searchQuery.toLowerCase())
+                  ).map((conversation) => (
+                    <div 
+                      key={conversation.id} 
+                      onClick={() => { setSelectedConversation(conversation); fetchMessages(conversation.id); }} 
+                      className={`p-4 cursor-pointer border-b transition-colors ${selectedConversation?.id === conversation.id ? 'bg-primary/10 border-l-4 border-l-primary/40' : 'hover:bg-accent/40'}`}
+                    >
                       <div className="flex items-start space-x-3">
-                        <Avatar className="h-10 w-10"><AvatarImage src={conversation.candidateAvatar || ""} /><AvatarFallback>{conversation.candidate.split(' ').map((n: string) => n[0]).join('')}</AvatarFallback></Avatar>
+                        <Avatar className="h-10 w-10"><AvatarImage src={conversation.avatar || ""} /><AvatarFallback>{conversation.name?.split(' ').map((n: string) => n[0]).join('')}</AvatarFallback></Avatar>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between mb-1">
-                            <h3 className="font-medium text-primary dark:text-white truncate">{conversation.candidate}</h3>
-                            {conversation.unread && <div className="w-2 h-2 bg-blue-600 rounded-full"></div>}
+                            <h3 className="font-medium text-primary dark:text-white truncate">{conversation.name}</h3>
+                          {conversation.unreadCount > 0 && <Badge variant="destructive" className="ml-2">{conversation.unreadCount}</Badge>}
                           </div>
-                          <p className="text-xs text-slate-500 mb-1">{conversation.title}</p>
                           <p className="text-sm text-slate-600 truncate mb-1">{conversation.lastMessage}</p>
-                          <div className="flex items-center text-xs text-slate-500"><Clock className="w-3 h-3 mr-1" />{conversation.timestamp}</div>
+                          <div className="flex items-center text-xs text-slate-500"><Clock className="w-3 h-3 mr-1" />{conversation.timestamp ? new Date(conversation.timestamp).toLocaleTimeString() : ''}</div>
                         </div>
                       </div>
                     </div>
@@ -204,30 +318,79 @@ export default function CompanyMessages() {
                   <CardHeader className="border-b">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center space-x-3">
-                        <Avatar className="h-10 w-10"><AvatarImage src={selectedConversation.candidateAvatar || ""} /><AvatarFallback>{selectedConversation.candidate.split(' ').map((n: string) => n[0]).join('')}</AvatarFallback></Avatar>
+                        <Avatar className="h-10 w-10"><AvatarImage src={selectedConversation.avatar || ""} /><AvatarFallback>{selectedConversation.name?.split(' ').map((n: string) => n[0]).join('')}</AvatarFallback></Avatar>
                         <div>
-                          <h3 className="font-semibold text-primary dark:text-white">{selectedConversation.candidate}</h3>
-                          <p className="text-sm text-slate-600">{selectedConversation.title}</p>
+                          <h3 className="font-semibold text-primary dark:text-white">{selectedConversation.name}</h3>
+                          {/* <p className="text-sm text-slate-600">{selectedConversation.title}</p> */}
                         </div>
                       </div>
                       <div className="flex items-center space-x-2">
-                        <Button variant="outline" size="sm" onClick={handleScheduleInterview} className="btn-gradient"><Calendar className="w-4 h-4 mr-2" />Schedule Interview</Button>
-                        <Button variant="ghost" size="sm"><MoreVertical className="w-4 h-4" /></Button>
+                        <Dialog>
+                          <DialogTrigger asChild>
+                            <Button variant="outline" size="sm" className="btn-gradient"><Calendar className="w-4 h-4 mr-2" />Schedule Interview</Button>
+                          </DialogTrigger>
+                          <DialogContent>
+                            <DialogHeader>
+                              <DialogTitle>Schedule Interview with {selectedConversation.name}</DialogTitle>
+                              <DialogDescription>
+                                Fill in the details to schedule a new interview.
+                              </DialogDescription>
+                            </DialogHeader>
+                            <form onSubmit={handleScheduleInterview} className="space-y-4">
+                              <div>
+                                <Label htmlFor="title">Interview Title</Label>
+                                <Input id="title" name="title" placeholder="e.g., Technical Screening" required />
+                              </div>
+                              <div>
+                                <Label htmlFor="scheduledAt">Date and Time</Label>
+                                <Input id="scheduledAt" name="scheduledAt" type="datetime-local" required />
+                              </div>
+                              <div>
+                                <Label htmlFor="duration">Duration (minutes)</Label>
+                                <Select name="duration" defaultValue="60">
+                                  <SelectTrigger><SelectValue placeholder="Select duration" /></SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="30">30 minutes</SelectItem>
+                                    <SelectItem value="45">45 minutes</SelectItem>
+                                    <SelectItem value="60">60 minutes</SelectItem>
+                                    <SelectItem value="90">90 minutes</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div>
+                                <Label htmlFor="meetingUrl">Meeting URL (optional)</Label>
+                                <Input id="meetingUrl" name="meetingUrl" placeholder="e.g., https://meet.google.com/xyz-abc-def" />
+                              </div>
+                              <Button type="submit" disabled={isScheduling}>{isScheduling ? "Scheduling..." : "Schedule Interview"}</Button>
+                            </form>
+                          </DialogContent>
+                        </Dialog>
                       </div>
                     </div>
                   </CardHeader>
 
                   <CardContent className="flex-1 overflow-y-auto p-4">
+                    {isMessagesLoading ? (
+                      <div className="space-y-4">
+                        {[...Array(3)].map((_, i) => (
+                          <div key={i} className={`flex ${i % 2 === 0 ? 'justify-end' : 'justify-start'}`}>
+                            <Skeleton className="h-10 w-1/2 rounded-lg" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
                     <div className="space-y-4">
-                      {selectedConversation.messages.map((message: Message) => (
-                        <div key={message.id} className={`flex ${message.sender === 'company' ? 'justify-end' : 'justify-start'}`}>
-                          <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${message.sender === 'company' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-primary dark:text-white'}`}>
+                      {messages.map((message: Message) => (
+                        <div key={message.id} className={`flex items-end gap-2 ${message.senderId === session?.user?.id ? 'justify-end' : 'justify-start'}`}>
+                          <div className={`max-w-xs lg:max-w-md px-4 py-2 rounded-lg ${message.senderId === session?.user?.id ? 'bg-blue-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-900 dark:text-slate-200'}`}>
                             <p className="text-sm">{message.content}</p>
-                            <p className={`text-xs mt-1 ${message.sender === 'company' ? 'text-blue-100' : 'text-slate-500'}`}>{message.timestamp}</p>
+                            <p className={`text-xs mt-1 ${message.senderId === session?.user?.id ? 'text-blue-100' : 'text-slate-500'}`}>{new Date(message.createdAt).toLocaleTimeString()}</p>
                           </div>
                         </div>
                       ))}
+                      <div ref={messagesEndRef} />
                     </div>
+                    )}
                   </CardContent>
 
                   <div className="border-t p-4">
