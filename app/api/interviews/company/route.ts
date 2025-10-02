@@ -1,47 +1,44 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
 
 /**
- * GET /api/interviews
- * Fetches interviews for the logged-in user.
- * - For a COMPANY, it returns all interviews they have scheduled.
- * - For a JOB_SEEKER, it returns all interviews they are a part of.
+ * GET /api/interviews/company
+ * Fetches all interviews for the logged-in company.
  */
-export async function GET(req: NextRequest) {
+export async function GET(req: Request) {
   try {
     const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
-    }
-
-    let interviews;
-    if (session.user.role === "COMPANY") {
-      const company = await prisma.company.findUnique({ where: { userId: session.user.id } });
-      if (!company) return NextResponse.json({ message: "Company profile not found" }, { status: 404 });
-      
-      interviews = await prisma.interview.findMany({
-        where: { companyId: company.id },
-        include: { jobSeeker: { include: { user: true } }, application: { include: { job: true } } },
-        orderBy: { scheduledAt: "asc" },
-      });
-    } else if (session.user.role === "JOB_SEEKER") {
-      const jobSeeker = await prisma.jobSeeker.findUnique({ where: { userId: session.user.id } });
-      if (!jobSeeker) return NextResponse.json({ message: "Job seeker profile not found" }, { status: 404 });
-
-      interviews = await prisma.interview.findMany({
-        where: { jobSeekerId: jobSeeker.id },
-        include: { company: true, application: { include: { job: true } } },
-        orderBy: { scheduledAt: "asc" },
-      });
-    } else {
+    if (!session?.user?.id || session.user.role !== "COMPANY") {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 
+    const company = await prisma.company.findUnique({ where: { userId: session.user.id } });
+    if (!company) {
+      return NextResponse.json({ message: "Company profile not found" }, { status: 404 });
+    }
+
+    const interviews = await prisma.interview.findMany({
+      where: { companyId: company.id },
+      orderBy: { scheduledAt: 'desc' },
+      include: {
+        jobSeeker: {
+          include: {
+            user: { select: { name: true, image: true, email: true } },
+          },
+        },
+        application: {
+          include: {
+            job: { select: { id: true, title: true } },
+          },
+        },
+      },
+    });
+
     return NextResponse.json(interviews);
   } catch (error) {
-    console.error("[INTERVIEWS_GET]", error);
+    console.error("[COMPANY_INTERVIEWS_GET]", error);
     return NextResponse.json({ message: "Internal Server Error" }, { status: 500 });
   }
 }
@@ -50,33 +47,22 @@ export async function GET(req: NextRequest) {
  * POST /api/interviews
  * Creates a new interview. Only accessible by COMPANY users.
  */
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
   try {
     const session = await getServerSession(authOptions);
     if (!session?.user?.id || session.user.role !== "COMPANY") {
       return NextResponse.json({ message: "Forbidden" }, { status: 403 });
     }
 
-    const company = await prisma.company.findUnique({
-      where: { userId: session.user.id },
-    });
-
+    const company = await prisma.company.findUnique({ where: { userId: session.user.id } });
     if (!company) {
       return NextResponse.json({ message: "Company profile not found" }, { status: 404 });
     }
 
     const body = await req.json();
-    const {
-      jobSeekerId,
-      applicationId,
-      title,
-      description,
-      scheduledAt,
-      duration,
-      meetingUrl,
-    } = body;
+    const { applicationId, jobSeekerId, title, scheduledAt, duration, meetingUrl, description } = body;
 
-    if (!jobSeekerId || !applicationId || !title || !scheduledAt || !duration) {
+    if (!applicationId || !jobSeekerId || !title || !scheduledAt || !duration || !meetingUrl) {
       return NextResponse.json({ message: "Missing required fields" }, { status: 400 });
     }
 
@@ -94,7 +80,6 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Optionally, update the application status
     await prisma.application.update({
       where: { id: applicationId },
       data: { status: "INTERVIEW" },
@@ -103,6 +88,54 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(newInterview, { status: 201 });
   } catch (error) {
     console.error("[INTERVIEWS_POST]", error);
+    return NextResponse.json({ message: "Internal Server Error" }, { status: 500 });
+  }
+}
+
+/**
+ * PUT /api/interviews/company
+ * Updates (reschedules) an existing interview.
+ */
+export async function PUT(req: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id || session.user.role !== "COMPANY") {
+      return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+    }
+
+    const company = await prisma.company.findUnique({ where: { userId: session.user.id } });
+    if (!company) {
+      return NextResponse.json({ message: "Company profile not found" }, { status: 404 });
+    }
+
+    const body = await req.json();
+    const { interviewId, title, scheduledAt, duration, meetingUrl, description } = body;
+
+    if (!interviewId || !title || !scheduledAt || !duration || !meetingUrl) {
+      return NextResponse.json({ message: "Missing required fields" }, { status: 400 });
+    }
+
+    const updatedInterview = await prisma.interview.update({
+      where: {
+        id: interviewId,
+        companyId: company.id, // Ensure company owns this interview
+      },
+      data: {
+        title,
+        description,
+        scheduledAt: new Date(scheduledAt),
+        duration: parseInt(duration, 10),
+        meetingUrl,
+        status: "RESCHEDULED",
+      },
+    });
+
+    return NextResponse.json(updatedInterview);
+  } catch (error: any) {
+    if (error.code === 'P2025') { // Record to update not found
+      return NextResponse.json({ message: "Interview not found or you do not have permission to edit it." }, { status: 404 });
+    }
+    console.error("[INTERVIEWS_PUT]", error);
     return NextResponse.json({ message: "Internal Server Error" }, { status: 500 });
   }
 }

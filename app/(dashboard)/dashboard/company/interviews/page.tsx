@@ -1,13 +1,16 @@
 'use client'
 
 import { useSession } from "next-auth/react"
+import type { JobSeeker, Skill, Company, Application, Job, User, Experience, Education } from "@prisma/client"
 import { useRouter } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useEffect, useState, useMemo, useCallback } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ScheduleInterviewDialog } from "@/components/ui/schedule-interview-dialog"
+import { SchedulableCandidatesDialog } from "@/components/ui/schedulable-candidates-dialog"
 import { DashboardNav } from "@/components/layout/dashboard-nav"
 import { SkeletonList } from "@/components/ui/skeleton"
 import {
@@ -16,13 +19,13 @@ import {
   MapPin,
   Video,
   Phone,
-  User,
+  User as UserIcon,
   CheckCircle,
   XCircle,
   AlertCircle,
   ExternalLink,
   Plus,
-  Edit
+  Edit,
 } from "lucide-react"
 
 type Interview = {
@@ -32,17 +35,32 @@ type Interview = {
   duration: number;
   status: string;
   meetingUrl: string | null;
+  description: string | null;
   jobSeeker: {
+    id: string;
     user: {
       name: string | null;
+      email: string;
       image: string | null;
     }
   };
   application: {
+    id: string;
     job: {
+      id: string;
       title: string;
     } | null;
   } | null;
+};
+
+type ApplicationWithRelations = Application & {
+  job: Pick<Job, 'title'>;
+  jobSeeker: JobSeeker & {
+    user: Pick<User, 'name' | 'email' | 'image'>;
+    skills: { skill: Skill }[];
+    experiences: Experience[];
+    educations: Education[];
+  };
 };
 
 interface CompanyInterviewsProps {
@@ -54,6 +72,22 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
   const router = useRouter()
   const [interviews, setInterviews] = useState<Interview[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isScheduleDialogOpen, setIsScheduleDialogOpen] = useState(false);
+  const [schedulableCandidates, setSchedulableCandidates] = useState<ApplicationWithRelations[]>([]);
+  const [schedulingFor, setSchedulingFor] = useState<ApplicationWithRelations | null>(null);
+  const [isScheduling, setIsScheduling] = useState(false);
+  const [editingInterview, setEditingInterview] = useState<Interview | null>(null);
+
+  const fetchInterviews = useCallback(async () => {
+    try {
+      const response = await fetch('/api/interviews/company');
+      if (response.ok) {
+        setInterviews(await response.json());
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (status === "loading") return
@@ -68,21 +102,128 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
       return
     }
 
-    const fetchInterviews = async () => {
-      try {
-        const response = await fetch('/api/interviews/company');
-        if (response.ok) {
-          setInterviews(await response.json());
-        }
-      } finally {
-        setLoading(false);
-      }
-    }
     fetchInterviews();
-  }, [session, status, router])
+  }, [session, status, router, fetchInterviews])
+
+  const handleOpenScheduleDialog = async () => {
+    setIsScheduleDialogOpen(true);
+    // Fetch candidates who can be scheduled
+    try {
+      const response = await fetch('/api/applications/company');
+      if (response.ok) {
+        setSchedulableCandidates(await response.json());
+      }
+    } catch (error) {
+      console.error("Failed to fetch schedulable candidates", error);
+    }
+  };
+
+  const handleScheduleInterview = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!schedulingFor) return;
+
+    setIsScheduling(true);
+    const formData = new FormData(e.currentTarget);
+    const isEditing = !!editingInterview;
+    const data = {
+      title: formData.get('title'),
+      description: formData.get('description'),
+      scheduledAt: formData.get('scheduledAt'),
+      duration: Number(formData.get('duration')),
+      meetingUrl: formData.get('meetingUrl'),
+      jobSeekerId: schedulingFor.jobSeekerId,
+      applicationId: schedulingFor.id,
+      companyId: schedulingFor.companyId,
+    };
+    const editData = { ...data, interviewId: editingInterview?.id };
+
+    try {
+      const response = await fetch('/api/interviews/company', {
+        method: isEditing ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(isEditing ? editData : data),
+      });
+
+      if (response.ok) {
+        // toast.success("Interview scheduled successfully!");
+        setSchedulingFor(null); // Close the scheduling dialog
+        setEditingInterview(null);
+        await fetchInterviews(); // Refetch interviews to update the list
+      } else {
+        // toast.error("Failed to schedule interview.");
+      }
+    } finally {
+      setIsScheduling(false);
+    }
+  };
+
+  const handleRescheduleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!editingInterview) return;
+
+    setIsScheduling(true);
+    const formData = new FormData(e.currentTarget);
+    const data = {
+      interviewId: editingInterview.id,
+      title: formData.get('title'),
+      description: formData.get('description'),
+      scheduledAt: formData.get('scheduledAt'),
+      duration: Number(formData.get('duration')),
+      meetingUrl: formData.get('meetingUrl'),
+    };
+
+    try {
+      const response = await fetch('/api/interviews/company', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+
+      if (response.ok) {
+        // toast.success("Interview rescheduled successfully!");
+        setEditingInterview(null);
+        setSchedulingFor(null);
+        await fetchInterviews(); // Refresh the list
+      } else {
+        // toast.error("Failed to reschedule interview.");
+      }
+    } finally {
+      setIsScheduling(false);
+    }
+  };
+  
+  const handleReschedule = (interview: Interview) => {
+    // We need to construct an `ApplicationWithRelations` object to pass to the dialog
+    // This ensures the dialog has the necessary info like candidate name and job title.
+    const { id: interviewId, ...restOfInterview } = interview;
+    const mockApplication: ApplicationWithRelations = {
+      id: interview.application?.id || 'mock-app-id',
+      jobId: interview.application?.job?.id || 'unknown',
+      companyId: '', // Not needed for the dialog UI
+      jobSeekerId: interview.jobSeeker.id,
+      status: 'INTERVIEW',
+      coverLetter: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      job: { title: interview.application?.job?.title || 'N/A' }, // Correctly formed
+      jobSeeker: {
+        id: interview.jobSeeker.id,
+        user: interview.jobSeeker.user,
+        // Add other required fields with default values to satisfy the type
+        userId: '', title: null, location: null, bio: null, website: null, phone: null, resumeUrl: null, salaryMin: null, salaryMax: null, experienceLevel: null, availability: 'OPEN', noticePeriod: null, remotePreference: 'HYBRID', createdAt: new Date(), updatedAt: new Date(), skills: [], experiences: [], educations: []
+      },
+    };
+    setEditingInterview(interview);
+    setSchedulingFor(mockApplication);
+  };
 
   const upcomingInterviews = interviews.filter(i => new Date(i.scheduledAt) >= new Date());
   const pastInterviews = interviews.filter(i => new Date(i.scheduledAt) < new Date());
+
+  const scheduledCandidateIds = useMemo(() => {
+    const upcomingIds = upcomingInterviews.map(i => i.jobSeeker.id); // This was the line with the error
+    return new Set(upcomingIds);
+  }, [upcomingInterviews]);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -122,8 +263,8 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
   }
 
   const getTypeIcon = (type: string) => {
-    switch (type) {
-      case "video":
+    switch (type.toLowerCase()) {
+      case "video": // Assuming 'video' means a meetingUrl is present
         return <Video className="w-4 h-4" />
       case "phone":
         return <Phone className="w-4 h-4" />
@@ -155,7 +296,7 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
             <h1 className="text-3xl md:text-4xl font-bold gradient-text-primary mb-2">Interviews</h1>
             <p className="text-muted-foreground">Manage your interview schedule and candidate evaluations</p>
           </div>
-          <Button className="btn-gradient">
+          <Button className="btn-gradient" onClick={handleOpenScheduleDialog}>
             <Plus className="w-4 h-4 mr-2" />
             Schedule Interview
           </Button>
@@ -169,8 +310,8 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
 
           <TabsContent value="upcoming" className="space-y-6">
             {upcomingInterviews.length > 0 ? (
-              <div className="space-y-4">
-                {upcomingInterviews.map((interview) => (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {upcomingInterviews.sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()).map((interview) => (
                   <Card key={interview.id} className="modern-card hover:shadow-lg transition-shadow">
                     <CardContent className="p-6">
                       <div className="flex items-start justify-between mb-4">
@@ -194,8 +335,8 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
                                 {new Date(interview.scheduledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ({interview.duration} mins)
                               </div>
                               <div className="flex items-center">
-                                {getTypeIcon(interview.meetingUrl ? 'video' : 'phone')}
-                                <span className="ml-1 capitalize">{interview.meetingUrl ? 'Video' : 'Phone'}</span>
+                                {getTypeIcon(interview.meetingUrl ? 'video' : 'in-person')}
+                                <span className="ml-1 capitalize">{interview.meetingUrl ? 'Video' : 'In-Person'}</span>
                               </div>
                             </div>
                           </div>
@@ -215,16 +356,16 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
                         <div>
                           <h4 className="font-medium text-primary dark:text-white mb-2">Interview Details</h4>
                           <div className="space-y-2 text-sm">
-                            {interview.meetingUrl && <div className="flex items-center">
+                            {interview.meetingUrl && <div className="flex items-center text-muted-foreground">
                               <MapPin className="w-4 h-4 mr-2 text-slate-400" />
                               <span>{interview.meetingUrl}</span>
                             </div>}
                             <div className="flex items-center">
-                              <User className="w-4 h-4 mr-2 text-slate-400" />
+                              <UserIcon className="w-4 h-4 mr-2 text-slate-400" />
                               <span>Interviewer: You</span>
                             </div>
-                          </div>
                         </div>
+                      </div>
                         <div>
                           <h4 className="font-medium text-primary dark:text-white mb-2">Interview Notes</h4>
                           <p className="text-sm text-muted-foreground">No notes added yet.</p>
@@ -236,8 +377,7 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
                           Interview in {Math.ceil((new Date(interview.scheduledAt).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))} days
                         </div>
                         <div className="flex space-x-2">
-                          <Button variant="outline" size="sm"><Edit className="w-4 h-4 mr-2" />Edit</Button>
-                          <Button variant="outline" size="sm"><Calendar className="w-4 h-4 mr-2" />Reschedule</Button>
+                          <Button variant="outline" size="sm" onClick={() => handleReschedule(interview)}><Calendar className="w-4 h-4 mr-2" />Reschedule</Button>
                           <Button variant="outline" size="sm">Send Reminder</Button>
                         </div>
                       </div>
@@ -259,8 +399,8 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
 
           <TabsContent value="past" className="space-y-6">
             {pastInterviews.length > 0 ? (
-              <div className="space-y-4">
-                {pastInterviews.map((interview) => (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {pastInterviews.sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime()).map((interview) => (
                   <Card key={interview.id} className="modern-card hover:shadow-lg transition-shadow">
                     <CardContent className="p-6">
                       <div className="flex items-start justify-between mb-4">
@@ -272,7 +412,7 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
                             <div className="flex items-center space-x-4 text-sm text-muted-foreground">
                               <div className="flex items-center"><Calendar className="w-4 h-4 mr-1" />{new Date(interview.scheduledAt).toLocaleDateString()}</div>
                               <div className="flex items-center"><Clock className="w-4 h-4 mr-1" />{new Date(interview.scheduledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
-                              <div className="flex items-center">{getTypeIcon(interview.meetingUrl ? 'video' : 'phone')}<span className="ml-1 capitalize">{interview.meetingUrl ? 'Video' : 'Phone'}</span></div>
+                              <div className="flex items-center">{getTypeIcon(interview.meetingUrl ? 'video' : 'in-person')}<span className="ml-1 capitalize">{interview.meetingUrl ? 'Video' : 'In-Person'}</span></div>
                             </div>
                           </div>
                         </div>
@@ -294,6 +434,23 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
           </TabsContent>
         </Tabs>
       </div>
+
+      <SchedulableCandidatesDialog
+        open={isScheduleDialogOpen}
+        onOpenChange={setIsScheduleDialogOpen}
+        candidates={schedulableCandidates}
+        scheduledCandidateIds={scheduledCandidateIds}
+        onScheduleSelect={(app) => { setIsScheduleDialogOpen(false); setSchedulingFor(app); }}
+      />
+
+      <ScheduleInterviewDialog
+        application={schedulingFor}
+        open={!!schedulingFor || !!editingInterview}
+        onOpenChange={(isOpen) => { if (!isOpen) { setSchedulingFor(null); setEditingInterview(null); } }}
+        onSubmit={editingInterview ? handleRescheduleSubmit : handleScheduleInterview}
+        isScheduling={isScheduling}
+        interviewData={editingInterview}
+      />
     </div>
   )
 }

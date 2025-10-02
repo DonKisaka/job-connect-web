@@ -37,3 +37,49 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ message: "Internal Server Error" }, { status: 500 });
   }
 }
+
+/**
+ * POST /api/applications
+ * Creates a new job application for the logged-in job seeker.
+ */
+export async function POST(req: Request) {
+  const session = await getServerSession(authOptions);
+
+  if (!session || !session.user || session.user.role !== 'JOB_SEEKER') {
+    return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+  }
+
+  try {
+    const { jobId, companyId } = await req.json();
+
+    if (!jobId || !companyId) {
+      return NextResponse.json({ message: 'Missing jobId or companyId' }, { status: 400 });
+    }
+
+    const jobSeeker = await prisma.jobSeeker.findUnique({
+      where: { userId: session.user.id },
+      select: { id: true },
+    });
+
+    if (!jobSeeker) {
+      return NextResponse.json({ message: 'Job seeker profile not found. Please complete your profile.' }, { status: 404 });
+    }
+
+    const newApplication = await prisma.application.create({
+      data: {
+        jobId,
+        companyId,
+        jobSeekerId: jobSeeker.id,
+        status: 'PENDING',
+      },
+    });
+
+    return NextResponse.json(newApplication, { status: 201 });
+  } catch (error: any) {
+    console.error('Error creating application:', error);
+    if (error.code === 'P2002') { // Unique constraint failed
+      return NextResponse.json({ message: 'You have already applied for this job.' }, { status: 409 });
+    }
+    return NextResponse.json({ message: 'Error creating application' }, { status: 500 });
+  }
+}

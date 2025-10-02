@@ -221,7 +221,7 @@ model Interview {
   description   String?  @db.Text
   scheduledAt   DateTime
   duration      Int      @default(60) // minutes
-  meetingUrl    String?
+  meetingUrl    String
   status        InterviewStatus @default(SCHEDULED)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt

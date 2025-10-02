@@ -128,7 +128,15 @@ GOOGLE_CLIENT_SECRET="your-google-client-secret"
 With the database running and environment variables set, apply the database schema using Prisma. This command will create all the tables defined in `prisma/schema.prisma`.
 
 ```bash
+
 npx prisma migrate dev
+```
+
+For any updates on the schema.prisma file, run these commands to update the db nd generate a new Prisma Client
+
+```bash
+npx prisma db push
+npx prisma generate
 ```
 
 This will also generate the Prisma Client, which is used to interact with the database.

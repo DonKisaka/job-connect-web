@@ -215,3 +215,22 @@
 .dark .btn-gradient:hover {
   box-shadow: 0 10px 20px oklch(0.65 0.25 260 / 0.4);
 }
+
+/* Custom component classes */
+@layer components {
+  .job-dialog-content {
+    @apply dialog-card sm:max-w-2xl flex flex-col p-0 max-h-[90vh];
+  }
+  .dialog-card {
+    @apply glass rounded-2xl transition-all duration-300 ease-out;
+  }
+  .job-dialog-header {
+    @apply p-6 pb-4 border-b;
+  }
+  .job-dialog-body {
+    @apply overflow-y-auto px-6 py-4 space-y-6;
+  }
+  .job-dialog-footer {
+    @apply p-6 pt-4 border-t;
+  }
+}

@@ -1,8 +1,9 @@
 'use client'
 
 import { useSession } from "next-auth/react"
+import type { Application, Job, Company } from "@prisma/client"
 import { useRouter } from "next/navigation"
-import { useEffect } from "react"
+import { useEffect, useState, useMemo } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -24,90 +25,70 @@ import {
   MessageSquare
 } from "lucide-react"
 
+type ApplicationWithRelations = Application & {
+  job: Pick<Job, 'title' | 'location' | 'salaryMin' | 'salaryMax' | 'description' | 'requirements'> | null;
+  company: Pick<Company, 'name' | 'logoUrl'>;
+};
+
 export default function JobSeekerApplications() {
   const { data: session, status } = useSession()
   const router = useRouter()
+  const [applications, setApplications] = useState<ApplicationWithRelations[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (status === "loading") return
     if (!session) { router.push('/auth/signin'); return }
     if (session.user.role !== 'JOB_SEEKER') { router.push('/dashboard/company'); return }
+
+    const fetchApplications = async () => {
+      setLoading(true);
+      try {
+        const response = await fetch('/api/applications/job-seeker');
+        if (response.ok) {
+          setApplications(await response.json());
+        }
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchApplications();
   }, [session, status, router])
 
-  const activeApplications = [
-    {
-      id: 1,
-      company: "TechCorp Inc.",
-      companyLogo: null,
-      position: "Senior Frontend Developer",
-      location: "San Francisco, CA",
-      salary: "$120k - $150k",
-      appliedDate: "2025-09-20",
-      status: "under_review",
-      description: "We're looking for a senior frontend developer to join our growing team...",
-      requirements: ["5+ years React experience", "TypeScript", "Team leadership"],
-      lastUpdate: "2 days ago"
-    },
-    {
-      id: 2,
-      company: "StartupXYZ",
-      companyLogo: null,
-      position: "Full Stack Developer",
-      location: "Remote",
-      salary: "$90k - $120k",
-      appliedDate: "2025-09-18",
-      status: "interview_scheduled",
-      description: "Join our fast-growing startup as a full stack developer...",
-      requirements: ["React", "Node.js", "PostgreSQL"],
-      lastUpdate: "1 day ago"
-    }
-  ]
-
-  const pastApplications = [
-    {
-      id: 3,
-      company: "DesignCo",
-      companyLogo: null,
-      position: "UI/UX Developer",
-      location: "Los Angeles, CA",
-      salary: "$80k - $110k",
-      appliedDate: "2025-09-10",
-      status: "rejected",
-      description: "Looking for a UI/UX developer with strong design and development skills...",
-      requirements: ["React", "Figma", "CSS"],
-      lastUpdate: "1 week ago",
-      feedback: "Strong technical skills but looking for more design experience."
-    }
-  ]
+  const { activeApplications, pastApplications } = useMemo(() => {
+    const active = applications.filter(app => app.status !== 'REJECTED' && app.status !== 'ACCEPTED');
+    const past = applications.filter(app => app.status === 'REJECTED' || app.status === 'ACCEPTED');
+    return { activeApplications: active, pastApplications: past };
+  }, [applications]);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
-      case "under_review": return <Badge className="bg-blue-100 text-blue-700">Under Review</Badge>
-      case "interview_scheduled": return <Badge className="bg-green-100 text-green-700">Interview Scheduled</Badge>
-      case "application_viewed": return <Badge className="bg-yellow-100 text-yellow-700">Application Viewed</Badge>
-      case "rejected": return <Badge className="bg-red-100 text-red-700">Rejected</Badge>
-      case "withdrawn": return <Badge className="bg-gray-100 text-gray-700">Withdrawn</Badge>
-      case "offered": return <Badge className="bg-green-100 text-green-700">Offer Received</Badge>
+      case "PENDING": return <Badge className="bg-gray-100 text-gray-700">Pending</Badge>
+      case "REVIEWING": return <Badge className="bg-yellow-100 text-yellow-700">In Review</Badge>
+      case "INTERVIEW": return <Badge className="bg-blue-100 text-blue-700">Interview</Badge>
+      case "OFFER": return <Badge className="bg-green-100 text-green-700">Offer</Badge>
+      case "ACCEPTED": return <Badge className="bg-green-100 text-green-700">Accepted</Badge>
+      case "REJECTED": return <Badge className="bg-red-100 text-red-700">Rejected</Badge>
       default: return <Badge variant="secondary">{status}</Badge>
     }
   }
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case "interview_scheduled":
-      case "offered":
+      case "INTERVIEW":
+      case "OFFER":
+      case "ACCEPTED":
         return <CheckCircle className="w-5 h-5 text-green-600" />
-      case "rejected":
+      case "REJECTED":
         return <XCircle className="w-5 h-5 text-red-600" />
-      case "under_review":
-      case "application_viewed":
+      case "REVIEWING":
         return <AlertCircle className="w-5 h-5 text-yellow-600" />
       default:
         return <Clock className="w-5 h-5 text-slate-400" />
     }
   }
 
-  if (status === "loading") {
+  if (status === "loading" || loading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
         <DashboardNav userType="job_seeker" />
@@ -133,34 +114,34 @@ export default function JobSeekerApplications() {
 
           <TabsContent value="active" className="space-y-6">
             {activeApplications.length > 0 ? (
-              <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {activeApplications.map(app => (
                   <Card key={app.id} className="modern-card hover:shadow-lg transition-shadow">
-                    <CardContent className="p-6">
+                    <CardContent className="p-4 sm:p-6">
                       <div className="flex items-start justify-between mb-4">
                         <div className="flex items-start space-x-4">
-                          <Avatar className="h-12 w-12"><AvatarImage src={app.companyLogo || ""} /><AvatarFallback><Building className="w-6 h-6"/></AvatarFallback></Avatar>
+                          <Avatar className="h-12 w-12"><AvatarImage src={app.company.logoUrl || ""} /><AvatarFallback><Building className="w-6 h-6"/></AvatarFallback></Avatar>
                           <div className="flex-1">
-                            <h3 className="text-lg font-semibold text-foreground mb-1">{app.position}</h3>
-                            <p className="text-muted-foreground mb-2">{app.company}</p>
+                            <h3 className="text-lg font-semibold text-foreground mb-1">{app.job?.title || 'Job no longer available'}</h3>
+                            <p className="text-muted-foreground mb-2">{app.company.name}</p>
                             <div className="flex items-center space-x-4 text-sm text-muted-foreground mb-3">
-                              <div className="flex items-center"><MapPin className="w-4 h-4 mr-1" />{app.location}</div>
-                              <div className="flex items-center"><DollarSign className="w-4 h-4 mr-1" />{app.salary}</div>
-                              <div className="flex items-center"><Clock className="w-4 h-4 mr-1" />Applied {new Date(app.appliedDate).toLocaleDateString()}</div>
+                              <div className="flex items-center"><MapPin className="w-4 h-4 mr-1" />{app.job?.location || 'N/A'}</div>
+                              <div className="flex items-center"><DollarSign className="w-4 h-4 mr-1" />
+                                {app.job?.salaryMin && app.job?.salaryMax ? `$${app.job.salaryMin/1000}k - $${app.job.salaryMax/1000}k` : 'Competitive'}
+                              </div>
+                              <div className="flex items-center"><Clock className="w-4 h-4 mr-1" />Applied {new Date(app.createdAt).toLocaleDateString()}</div>
                             </div>
-                            <p className="text-sm text-muted-foreground mb-3 line-clamp-2">{app.description}</p>
-                            <div className="flex flex-wrap gap-2">{app.requirements.slice(0,3).map((r,i)=>(<Badge key={i} variant="outline" className="text-xs">{r}</Badge>))}{app.requirements.length>3 && <Badge variant="outline" className="text-xs">+{app.requirements.length-3} more</Badge>}</div>
+                            <p className="text-sm text-muted-foreground mb-3 line-clamp-2">{app.job?.description}</p>
                           </div>
                         </div>
                         <div className="flex items-center space-x-3">{getStatusIcon(app.status)}{getStatusBadge(app.status)}</div>
                       </div>
 
                       <div className="flex items-center justify-between pt-4 border-t">
-                        <div className="text-sm text-muted-foreground">Last updated {app.lastUpdate}</div>
+                        <div className="text-sm text-muted-foreground">Updated {new Date(app.updatedAt).toLocaleDateString()}</div>
                         <div className="flex space-x-2">
                           <Button variant="outline" size="sm"><Eye className="w-4 h-4 mr-2"/>View Job</Button>
-                          <Button variant="outline" size="sm"><MessageSquare className="w-4 h-4 mr-2"/>Message Company</Button>
-                          {app.status === 'interview_scheduled' && <Button size="sm"><ExternalLink className="w-4 h-4 mr-2"/>View Interview</Button>}
+                          {app.status === 'INTERVIEW' && <Button size="sm"><ExternalLink className="w-4 h-4 mr-2"/>View Interview</Button>}
                         </div>
                       </div>
                     </CardContent>
@@ -174,30 +155,30 @@ export default function JobSeekerApplications() {
 
           <TabsContent value="past" className="space-y-6">
             {pastApplications.length > 0 ? (
-              <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {pastApplications.map(app => (
                   <Card key={app.id} className="modern-card hover:shadow-lg transition-shadow">
-                    <CardContent className="p-6">
+                    <CardContent className="p-4 sm:p-6">
                       <div className="flex items-start justify-between mb-4">
                         <div className="flex items-start space-x-4">
-                          <Avatar className="h-12 w-12"><AvatarImage src={app.companyLogo || ""} /><AvatarFallback><Building className="w-6 h-6"/></AvatarFallback></Avatar>
+                          <Avatar className="h-12 w-12"><AvatarImage src={app.company.logoUrl || ""} /><AvatarFallback><Building className="w-6 h-6"/></AvatarFallback></Avatar>
                           <div className="flex-1">
-                            <h3 className="text-lg font-semibold text-foreground mb-1">{app.position}</h3>
-                            <p className="text-muted-foreground mb-2">{app.company}</p>
+                            <h3 className="text-lg font-semibold text-foreground mb-1">{app.job?.title || 'Job no longer available'}</h3>
+                            <p className="text-muted-foreground mb-2">{app.company.name}</p>
                             <div className="flex items-center space-x-4 text-sm text-muted-foreground mb-3">
-                              <div className="flex items-center"><MapPin className="w-4 h-4 mr-1" />{app.location}</div>
-                              <div className="flex items-center"><DollarSign className="w-4 h-4 mr-1" />{app.salary}</div>
-                              <div className="flex items-center"><Clock className="w-4 h-4 mr-1" />Applied {new Date(app.appliedDate).toLocaleDateString()}</div>
+                              <div className="flex items-center"><MapPin className="w-4 h-4 mr-1" />{app.job?.location || 'N/A'}</div>
+                              <div className="flex items-center"><DollarSign className="w-4 h-4 mr-1" />
+                                {app.job?.salaryMin && app.job?.salaryMax ? `$${app.job.salaryMin/1000}k - $${app.job.salaryMax/1000}k` : 'Competitive'}
+                              </div>
+                              <div className="flex items-center"><Clock className="w-4 h-4 mr-1" />Applied {new Date(app.createdAt).toLocaleDateString()}</div>
                             </div>
-                            <p className="text-sm text-muted-foreground mb-3 line-clamp-2">{app.description}</p>
-                            {app.feedback && <div className="mb-3"><h4 className="text-sm font-medium text-primary dark:text-white mb-1">Feedback</h4><p className="text-sm text-muted-foreground bg-card p-2 rounded">{app.feedback}</p></div>}
                           </div>
                         </div>
                         <div className="flex items-center space-x-3">{getStatusIcon(app.status)}{getStatusBadge(app.status)}</div>
                       </div>
 
                       <div className="flex items-center justify-between pt-4 border-t">
-                        <div className="text-sm text-muted-foreground">Last updated {app.lastUpdate}</div>
+                        <div className="text-sm text-muted-foreground">Closed on {new Date(app.updatedAt).toLocaleDateString()}</div>
                         <div className="flex space-x-2"><Button variant="outline" size="sm"><Eye className="w-4 h-4 mr-2"/>View Details</Button></div>
                       </div>
                     </CardContent>
