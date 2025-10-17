@@ -74,6 +74,25 @@ export async function POST(req: Request) {
       },
     });
 
+    // Create a notification for the company
+    const job = await prisma.job.findUnique({
+      where: { id: jobId },
+      select: { title: true, company: { select: { userId: true } } },
+    });
+
+    if (job?.company?.userId) {
+      await prisma.notification.create({
+        data: {
+          userId: job.company.userId,
+          type: "NEW_APPLICATION",
+          message: `${
+            session.user.name || "A candidate"
+          } applied for the position: ${job.title}.`,
+          link: `/dashboard/company/jobs/${jobId}?applicationId=${newApplication.id}`,
+        },
+      });
+    }
+
     return NextResponse.json(newApplication, { status: 201 });
   } catch (error: any) {
     console.error('Error creating application:', error);

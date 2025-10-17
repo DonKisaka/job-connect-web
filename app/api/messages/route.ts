@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/lib/prisma"; 
 
 console.log("✅ Loading API route: /api/messages/route.ts");
 
@@ -30,6 +30,9 @@ export async function GET(req: Request) {
             name: true,
             image: true,
             role: true,
+            company: {
+              select: { logoUrl: true }
+            }
           },
         },
         receiver: {
@@ -38,7 +41,17 @@ export async function GET(req: Request) {
             name: true,
             image: true,
             role: true,
+            company: {
+              select: { logoUrl: true }
+            }
           },
+        },
+        application: {
+          include: {
+            job: {
+              select: { title: true }
+            }
+          }
         },
       },
     });
@@ -64,11 +77,12 @@ export async function GET(req: Request) {
         conversationsMap.set(conversationKey, {
           id: otherUser.id,
           name: otherUser.name,
-          avatar: otherUser.image,
+          logoUrl: otherUser.company?.logoUrl || otherUser.image,
           role: otherUser.role,
           lastMessage: message.content, // Since we ordered by desc, the first one is the latest
           timestamp: message.createdAt, // The timestamp of the latest message
           unreadCount: unreadCount,
+          jobTitle: message.application?.job?.title,
         });
       }
     }
@@ -142,6 +156,16 @@ export async function POST(req: Request) {
         receiverId: receiverId,
         content: content,
         read: false,
+      },
+    });
+
+    // Create a notification for the receiver
+    await prisma.notification.create({
+      data: {
+        userId: receiverId,
+        type: "NEW_MESSAGE",
+        message: `You have a new message from ${session.user.name || 'a user'}.`,
+        link: `/dashboard/${receiver.role.toLowerCase()}/messages?conversationId=${session.user.id}`, // The sender's ID becomes the conversationId for the receiver
       },
     });
 

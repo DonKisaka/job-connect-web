@@ -67,9 +67,7 @@ export default function RootLayout({
         >
           <Providers>
             <div className="relative min-h-screen bg-gradient-to-br from-background via-background to-muted/20">
-              <ConversationProvider>
-                {children}
-              </ConversationProvider>
+              <ConversationProvider>{children}</ConversationProvider>
             </div>
           </Providers>
         </ThemeProvider>

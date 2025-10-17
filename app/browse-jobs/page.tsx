@@ -11,8 +11,8 @@ const JOBS = [
     id: 1,
     title: "Senior Frontend Developer",
     company: "TechCorp Inc.",
-    location: "San Francisco, CA",
-    salary: "$120k - $160k",
+    location: "Nairobi, Kenya",
+    salary: "Kshs 120k - 160k",
     description: "We're looking for a senior frontend developer to join our growing team and help build delightful user experiences.",
     tags: ["React", "TypeScript", "Remote"]
   },
@@ -20,8 +20,8 @@ const JOBS = [
     id: 2,
     title: "Product Manager",
     company: "StartupXYZ",
-    location: "New York, NY",
-    salary: "$100k - $140k",
+    location: "Nairobi, Kenya",
+    salary: "Kshs 100k - 140k",
     description: "Join our product team to drive innovation and user experience across mobile and web platforms.",
     tags: ["Product", "PM", "Hybrid"]
   },
@@ -29,8 +29,8 @@ const JOBS = [
     id: 3,
     title: "Backend Engineer",
     company: "InfraWorks",
-    location: "Austin, TX",
-    salary: "$110k - $150k",
+    location: "Mombasa, Kenya",
+    salary: "Kshs 110k - 150k",
     description: "Work on scalable backend services and APIs powering modern web applications.",
     tags: ["Node", "Postgres", "Onsite"]
   }

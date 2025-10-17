@@ -54,6 +54,7 @@ model User {
   company       Company?
   sentMessages  Message[] @relation("MessageSender")
   receivedMessages Message[] @relation("MessageReceiver")
+  notifications Notification[]
 }
 
 model VerificationToken {
@@ -78,6 +79,7 @@ model JobSeeker {
   experienceLevel ExperienceLevel?
   availability    Availability @default(OPEN)
   noticePeriod    String?
+  profileVisibility ProfileVisibility @default(PUBLIC)
   remotePreference RemotePreference @default(HYBRID)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -88,6 +90,7 @@ model JobSeeker {
   educations      Education[]
   applications    Application[]
   interviews      Interview[]
+  jobInvitations  JobInvitation[]
 }
 
 model Company {
@@ -107,6 +110,7 @@ model Company {
   jobs         Job[]
   applications Application[]
   interviews   Interview[]
+  jobInvitations JobInvitation[]
 }
 
 model Skill {
@@ -174,18 +178,21 @@ model Job {
   employmentType  EmploymentType?
   remoteType      RemotePreference @default(HYBRID)
   status          JobStatus @default(ACTIVE)
+  applicationDeadline DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
   company      Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
   skills       JobSkill[]
   applications Application[]
+  jobInvitations JobInvitation[]
 }
 
 model JobSkill {
   id      String @id @default(cuid())
   jobId   String
   skillId String
+  level   SkillLevel @default(INTERMEDIATE)
   required Boolean @default(true)
 
   job   Job   @relation(fields: [jobId], references: [id], onDelete: Cascade)
@@ -208,6 +215,7 @@ model Application {
   job       Job?      @relation(fields: [jobId], references: [id], onDelete: SetNull)
   company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
   interviews Interview[]
+  messages    Message[]
 
   @@unique([jobSeekerId, jobId])
 }
@@ -231,16 +239,49 @@ model Interview {
   company     Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
 }
 
+model JobInvitation {
+  id          String           @id @default(cuid())
+  companyId   String
+  jobSeekerId String
+  jobId       String
+  status      InvitationStatus @default(PENDING)
+  message     String?          @db.Text
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  jobSeeker JobSeeker @relation(fields: [jobSeekerId], references: [id], onDelete: Cascade)
+  job       Job       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobSeekerId, jobId]) // A user can only be invited to a specific job once
+}
+
 model Message {
   id         String   @id @default(cuid())
   senderId   String
   receiverId String
+  applicationId String?
   content    String   @db.Text
   read       Boolean  @default(false)
   createdAt  DateTime @default(now())
 
   sender   User @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
   receiver User @relation("MessageReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  application Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      NotificationType
+  message   String
+  link      String? // e.g., /dashboard/applications/app-id
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 // Enums
@@ -248,6 +289,11 @@ enum UserRole {
   JOB_SEEKER
   COMPANY
   ADMIN
+}
+
+enum ProfileVisibility {
+  PUBLIC
+  PRIVATE
 }
 
 enum ExperienceLevel {
@@ -316,9 +362,24 @@ enum InterviewStatus {
   RESCHEDULED
 }
 
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
 enum EmploymentType {
   FULL_TIME
   PART_TIME
   CONTRACT
   INTERNSHIP
+}
+
+enum NotificationType {
+  NEW_APPLICATION
+  APPLICATION_STATUS_UPDATE
+  INTERVIEW_SCHEDULED
+  INTERVIEW_UPDATED
+  NEW_MESSAGE
+  JOB_INVITATION
 }

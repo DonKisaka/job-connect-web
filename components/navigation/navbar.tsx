@@ -87,34 +87,6 @@ export function Navbar() {
               <span>{item.label}</span>
             </Link>
           ))}
-
-          {/* Dashboards Dropdown */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="text-sm font-medium">
-                <Briefcase className="w-4 h-4 mr-1" />
-                Dashboards
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56 backdrop-blur-xl bg-background/95 border border-border/50">
-              {dashboardItems.map((section, index) => (
-                <div key={index}>
-                  <div className="px-2 py-1.5 text-sm font-semibold text-muted-foreground">
-                    {section.label}
-                  </div>
-                  {section.items.map((item) => (
-                    <DropdownMenuItem key={item.href} asChild>
-                      <Link href={item.href} className={cn("cursor-pointer flex items-center space-x-2", isActive(item.href) ? 'text-primary font-semibold' : 'text-muted-foreground') }>
-                        <item.icon className="w-4 h-4" />
-                        <span>{item.label}</span>
-                      </Link>
-                    </DropdownMenuItem>
-                  ))}
-                  {index < dashboardItems.length - 1 && <DropdownMenuSeparator />}
-                </div>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
         </div>
 
         {/* Right side - Theme toggle and auth buttons */}

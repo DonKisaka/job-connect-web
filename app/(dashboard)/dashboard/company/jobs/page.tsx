@@ -279,8 +279,12 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
                             </div>
                             <div className="flex items-center">
                               <DollarSign className="w-4 h-4 mr-1.5" />
-                              {job.salaryMin && job.salaryMax
-                                ? `$${job.salaryMin / 1000}k - $${job.salaryMax / 1000}k`
+                              {job.salaryMin && job.salaryMax 
+                                ? `Kshs ${
+                                    job.salaryMin >= 1000 ? `${Math.round(job.salaryMin / 1000)}k` : job.salaryMin
+                                  } - ${
+                                    job.salaryMax >= 1000 ? `${Math.round(job.salaryMax / 1000)}k` : job.salaryMax
+                                  }`
                                 : "Not specified"}
                             </div>
 
@@ -405,8 +409,12 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
                             </div>
                             <div className="flex items-center">
                               <DollarSign className="w-4 h-4 mr-1" />
-                              {job.salaryMin && job.salaryMax
-                                ? `$${job.salaryMin / 1000}k - $${job.salaryMax / 1000}k`
+                              {job.salaryMin && job.salaryMax 
+                                ? `Kshs ${
+                                    job.salaryMin >= 1000 ? `${Math.round(job.salaryMin / 1000)}k` : job.salaryMin
+                                  } - ${
+                                    job.salaryMax >= 1000 ? `${Math.round(job.salaryMax / 1000)}k` : job.salaryMax
+                                  }`
                                 : "Not specified"}
                             </div>
                           </div>
@@ -505,8 +513,12 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
                             </div>
                             <div className="flex items-center">
                               <DollarSign className="w-4 h-4 mr-1" />
-                              {job.salaryMin && job.salaryMax
-                                ? `$${job.salaryMin / 1000}k - $${job.salaryMax / 1000}k`
+                              {job.salaryMin && job.salaryMax 
+                                ? `Kshs ${
+                                    job.salaryMin >= 1000 ? `${Math.round(job.salaryMin / 1000)}k` : job.salaryMin
+                                  } - ${
+                                    job.salaryMax >= 1000 ? `${Math.round(job.salaryMax / 1000)}k` : job.salaryMax
+                                  }`
                                 : "Not specified"}
                             </div>
                             <div className="flex items-center">

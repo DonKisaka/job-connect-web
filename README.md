@@ -9,6 +9,18 @@ JobConnect Pro is built with a modern tech stack, focusing on developer experien
 *   **For Job Seekers**: Build a professional profile, showcase skills and experience, browse jobs, and apply directly to companies.
 *   **For Companies**: Create a company profile, post job listings, search for qualified candidates, and manage the hiring pipeline.
 
+### Core Features
+
+*   **Dual-Role System**: Separate, tailored dashboards for Job Seekers and Companies.
+*   **AI-Powered Search**: Intelligent, natural language search for both jobs and candidates.
+*   **Direct Messaging**: Integrated chat system for seamless communication.
+*   **Interview Scheduling**: Companies can schedule and manage interviews directly on the platform.
+*   **Comprehensive Profiles**: Rich profiles for both candidates (skills, experience, education) and companies (description, size, industry).
+*   **Notification System**: Users receive timely notifications for key events:
+    *   New job applications
+    *   Application status updates
+    *   New messages and interview invitations
+
 ## 🚀 Tech Stack
 
 *   **Framework**: [Next.js](https://nextjs.org/) 13+ (with App Router)
@@ -98,20 +110,22 @@ Now, open the `.env` file and fill in the required values.
 
 # 1. Database Connection URL
 # This URL tells Prisma how to connect to your PostgreSQL database.
-# Format: postgresql://USER:PASSWORD@HOST:PORT/DATABASE
+# Format: postgresql://USER:PASSWORD@HOST:PORT/DATABASE?schema=public
 DATABASE_URL="postgresql://myuser:mypassword@localhost:5432/jobconnectpro"
 
 # 2. NextAuth.js Configuration
-# A secret key for signing JWTs. Generate a strong secret using: `openssl rand -base64 32`
-# On Windows, you can use this PowerShell command:
-# `[System.Convert]::ToBase64String((New-Object byte[] 32 | % { [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($_) }))`
-NEXTAUTH_SECRET="your-super-secret-key-here"
+# A secret key for signing JWTs.
+NEXTAUTH_SECRET="your-nextauth-secret-here"
 NEXTAUTH_URL="http://localhost:3000"
 
 # 3. Google OAuth Credentials
 # Get these from the Google Cloud Console: https://console.cloud.google.com/apis/credentials
 GOOGLE_CLIENT_ID="your-google-client-id"
 GOOGLE_CLIENT_SECRET="your-google-client-secret"
+
+# 4. Cron Job Secret
+# A secret key to secure the cron job endpoint that handles automatic job expiration.
+CRON_SECRET="your-cron-secret-here"
 ```
 
 **How to get Google OAuth Credentials:**
@@ -129,7 +143,7 @@ With the database running and environment variables set, apply the database sche
 
 ```bash
 
-npx prisma migrate dev
+npx prisma migrate dev --name init
 ```
 
 For any updates on the schema.prisma file, run these commands to update the db nd generate a new Prisma Client
@@ -200,6 +214,6 @@ NEXTAUTH_URL="http://localhost:3000"
 # 3. Google OAuth Credentials
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
+
+CRON_SECRET=
 ```
-
-

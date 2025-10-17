@@ -7,6 +7,7 @@ import { useEffect, useState, useTransition } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { ApplyJobDialog } from "@/components/ui/apply-job-dialog"
 import { DashboardNav } from "@/components/layout/dashboard-nav"
 import { JobDialog } from "@/components/ui/job-dialog"
 import { 
@@ -21,9 +22,12 @@ import {
   FileText,
   Search,
   Briefcase,
+  MailPlus,
   EyeOff,
+  Sparkles,
   Pencil
 } from "lucide-react"
+import { Send } from "lucide-react"
 import Link from "next/link"
 import { SkeletonList } from "@/components/ui/skeleton"
 import { Input } from "@/components/ui/input"
@@ -46,13 +50,15 @@ export default function JobSeekerDashboard() {
     salaryMin?: number
     salaryMax?: number
     availability?: "OPEN" | "ACTIVELY_SEARCHING" | "NOT_LOOKING"
+    profileVisibility?: "PUBLIC" | "PRIVATE"
     bio?: string | null
     workExperiences?: any[]
     skills?: any[]
+    applications?: { jobId: string | null }[]
   }
 
   type DashboardStats = {
-    profileViews?: number
+    invitations?: number
     messages?: number
     interviewRequests?: number
     conversations?: number
@@ -69,9 +75,10 @@ export default function JobSeekerDashboard() {
 
   const [profile, setProfile] = useState<JobSeekerProfile | null>(null)
   const [selectedJob, setSelectedJob] = useState<JobWithCompany | null>(null);
+  const [jobToApply, setJobToApply] = useState<JobWithCompany | null>(null);
   const [jobs, setJobs] = useState<JobWithCompany[]>([]);
   const [stats, setStats] = useState<DashboardStats>({
-    profileViews: 0,
+    invitations: 0,
     messages: 0,
     conversations: 0,
     applications: 0,
@@ -96,21 +103,20 @@ export default function JobSeekerDashboard() {
     const fetchDashboardData = async () => {
       setLoading(true)
       try {
-        const [dashboardResponse, jobsResponse] = await Promise.all([
-          fetch("/api/dashboard/job-seeker"),
-          fetch("/api/jobs")
-        ]);
+        const dashboardResponse = await fetch("/api/dashboard/job-seeker");
 
         if (dashboardResponse.ok) {
           const data = await dashboardResponse.json()
           setProfile(data.profile || {})
           setStats(data.stats || {})
           setActivities(data.activities || [])
+          // Set applied jobs from profile data
+          if (data.profile?.applications) {
+            setAppliedJobIds(new Set(data.profile.applications.map((app: { jobId: string }) => app.jobId)));
+          }
         } else {
           console.error("Failed to fetch dashboard data")
         }
-
-        if (jobsResponse.ok) setJobs(await jobsResponse.json());
 
       } catch (error) {
         console.error("Error fetching dashboard data:", error)
@@ -120,6 +126,38 @@ export default function JobSeekerDashboard() {
     }
     fetchDashboardData()
   }, [session, status, router])
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isSearching, setIsSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [searchResults, setSearchResults] = useState<JobWithCompany[]>([]);
+  const [appliedJobIds, setAppliedJobIds] = useState(new Set<string | null>());
+
+  const handleSearch = async () => {
+    if (!searchQuery.trim()) return;
+    setIsSearching(true);
+    setHasSearched(true);
+    try {
+      const response = await fetch(`/api/jobs/ai-search?query=${encodeURIComponent(searchQuery)}`);
+      if (response.ok) {
+        const results = await response.json();
+        setSearchResults(results);
+      } else {
+        toast.error("AI search failed. Please try a different query.");
+      }
+    } catch (error) {
+      toast.error("An error occurred during the search.");
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handleExampleSearch = (query: string) => {
+    setSearchQuery(query);
+    // We need to use a function form of setSearchQuery in handleSearch if we call it immediately
+    // So, we'll just trigger it in an effect or let the user click the button.
+    // For a better UX, let's trigger it directly.
+  };
 
   if (status === "loading" || loading) {
     return (
@@ -146,7 +184,7 @@ export default function JobSeekerDashboard() {
     return Math.round((completedFields / fields.length) * 100);
   }
 
-  const handleQuickApply = (job: JobWithCompany) => {
+  const handleConfirmApply = (job: JobWithCompany) => {
     startTransition(async () => {
       try {
         const response = await fetch('/api/applications', {
@@ -159,6 +197,11 @@ export default function JobSeekerDashboard() {
           toast.success(`Successfully applied for ${job.title}!`);
           // Optionally, update stats or UI
           setStats(prev => ({ ...prev, applications: (prev.applications || 0) + 1 }));
+          // Add the new application to the profile state to disable the button
+          setProfile(prev => prev ? ({ ...prev, applications: [...(prev.applications || []), { jobId: job.id }] }) : null);
+          setJobToApply(null); // Close dialog on success
+        } else if (response.status === 409) {
+          toast.info("You have already applied for this job.");
         } else {
           const errorData = await response.json();
           toast.error(errorData.message || "Failed to submit application.");
@@ -169,22 +212,75 @@ export default function JobSeekerDashboard() {
     });
   };
 
+  const getEmploymentTypeBadge = (type: string | null) => {
+    switch (type) {
+      case 'FULL_TIME':
+        return <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200 border-blue-200 dark:border-blue-700">{type.replace('_', ' ')}</Badge>;
+      case 'PART_TIME':
+        return <Badge className="bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-200 border-sky-200 dark:border-sky-700">{type.replace('_', ' ')}</Badge>;
+      case 'CONTRACT':
+        return <Badge className="bg-indigo-100 text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-200 border-indigo-200 dark:border-indigo-700">{type}</Badge>;
+      case 'INTERNSHIP':
+        return <Badge className="bg-cyan-100 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-200 border-cyan-200 dark:border-cyan-700">{type}</Badge>;
+      default:
+        return <Badge variant="outline">{type}</Badge>;
+    }
+  };
+
+  const getRemoteTypeBadge = (type: string | null) => {
+    switch (type) {
+      case 'REMOTE':
+        return <Badge className="bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-200 border-purple-200 dark:border-purple-700">{type}</Badge>;
+      case 'HYBRID':
+        return <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-200 border-violet-200 dark:border-violet-700">{type}</Badge>;
+      case 'ONSITE':
+        return <Badge className="bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600">{type}</Badge>;
+      default:
+        return <Badge variant="outline">{type}</Badge>;
+    }
+  };
+
+  const getSkillBadge = (skillName: string) => {
+    return (
+      <Badge variant="secondary" className="bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 transition-colors">
+        {skillName}
+      </Badge>
+    );
+  };
+
+  const getExperienceLevelBadge = (level: string | null) => {
+    if (!level) return null;
+    const formattedLevel = level.replace('_', ' ');
+    switch (level) {
+      case 'ENTRY':
+        return <Badge className="bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-200 border-teal-200 dark:border-teal-700">{formattedLevel}</Badge>;
+      case 'JUNIOR':
+        return <Badge className="bg-cyan-100 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-200 border-cyan-200 dark:border-cyan-700">{formattedLevel}</Badge>;
+      case 'SENIOR':
+        return <Badge className="bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-200 border-purple-200 dark:border-purple-700">{formattedLevel}</Badge>;
+      case 'LEAD':
+        return <Badge className="bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200 border-rose-200 dark:border-rose-700">{formattedLevel}</Badge>;
+      default:
+        return <Badge variant="outline">{formattedLevel}</Badge>;
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
       <DashboardNav userType="job_seeker" />
 
-      <div className="container mx-auto px-4 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl md:text-4xl font-bold gradient-text-primary mb-2">
-            Welcome back, {session?.user?.name?.split(' ')[0]}!
-          </h1>
-          <p className="text-muted-foreground">Here&apos;s what&apos;s happening with your job search today.</p>
-        </div>
-
+      <div className="container mx-auto px-4 py-8">        
         <div className="grid lg:grid-cols-3 gap-8">
           {/* Profile Overview */}
           <div className="lg:col-span-1">
-            <Card className="modern-card sticky top-24">
+            <div className="sticky top-24 space-y-8">
+              <div>
+                <h1 className="text-3xl md:text-4xl font-bold gradient-text-primary mb-2 py-2">
+                  Welcome back, {session?.user?.name?.split(' ')[0]}!
+                </h1>
+                <p className="text-muted-foreground">Here&apos;s what&apos;s happening with your job search today.</p>
+              </div>
+              <Card className="modern-card">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
                   Profile Overview
@@ -215,7 +311,7 @@ export default function JobSeekerDashboard() {
                   <div className="flex items-center text-sm text-muted-foreground">
                     <DollarSign className="w-4 h-4 mr-2" />
                     {profile?.salaryMin && profile?.salaryMax
-                      ? `$${profile.salaryMin}k - $${profile.salaryMax}k`
+                      ? `Kshs ${profile.salaryMin}k - ${profile.salaryMax}k`
                       : "Add salary range"
                     }
                   </div>
@@ -230,15 +326,15 @@ export default function JobSeekerDashboard() {
                 <div className="pt-4 border-t">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm font-medium">Profile Visibility</span>
-                    {profile?.availability === "NOT_LOOKING" ? (
+                    {profile?.profileVisibility === "PRIVATE" ? (
                       <EyeOff className="w-4 h-4 text-slate-400" />
                     ) : (
                       <Eye className="w-4 h-4 text-green-600" />
                     )}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {profile?.availability === "NOT_LOOKING"
-                      ? "Your profile is hidden from companies"
+                    {profile?.profileVisibility === "PRIVATE"
+                      ? "Your profile is hidden from public search"
                       : "Your profile is visible to companies"
                     }
                   </p>
@@ -258,113 +354,169 @@ export default function JobSeekerDashboard() {
                   )}
                 </Link>
               </CardContent>
-            </Card>
+              </Card>
+            </div>
           </div>
 
           {/* Main Content */}
           <div className="lg:col-span-2 space-y-8">
             {/* Analytics Cards */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <Card className="modern-card bg-blue-50/50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800/30">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-blue-800 dark:text-blue-200">Profile Views</CardTitle>
-                  <Eye className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                </CardHeader>
-                <CardContent><div className="text-2xl font-bold text-blue-900 dark:text-blue-100">{stats.profileViews || 0}</div></CardContent>
-              </Card>
-              <Card className="modern-card bg-purple-50/50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800/30">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-purple-800 dark:text-purple-200">Applications</CardTitle>
-                  <FileText className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                </CardHeader>
-                <CardContent><div className="text-2xl font-bold text-purple-900 dark:text-purple-100">{stats.applications || 0}</div></CardContent>
-              </Card>
-              <Card className="modern-card bg-orange-50/50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800/30">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-orange-800 dark:text-orange-200">Interviews</CardTitle>
-                  <Calendar className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-                </CardHeader>
-                <CardContent><div className="text-2xl font-bold text-orange-900 dark:text-orange-100">{stats.interviewRequests || 0}</div></CardContent>
-              </Card>
-              <Card className="modern-card bg-green-50/50 dark:bg-green-900/20 border-green-200 dark:border-green-800/30">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-green-800 dark:text-green-200">Messages</CardTitle>
-                  <MessageSquare className="h-4 w-4 text-green-600 dark:text-green-400" />
-                </CardHeader>
-                <CardContent><div className="text-2xl font-bold text-green-900 dark:text-green-100">{stats.conversations || 0}</div></CardContent>
-              </Card>
+              <Link href="/dashboard/job-seeker/invitations" className="flex">
+                <Card className="modern-card bg-blue-50/50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full">
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium text-blue-800 dark:text-blue-200">Job Invitations</CardTitle>
+                    <MailPlus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  </CardHeader>
+                  <CardContent><div className="text-2xl font-bold text-blue-900 dark:text-blue-100">{stats.invitations || 0}</div></CardContent>
+                </Card>
+              </Link>
+              <Link href="/dashboard/job-seeker/applications" className="flex">
+                <Card className="modern-card bg-purple-50/50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full">
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium text-purple-800 dark:text-purple-200">Applications</CardTitle>
+                    <FileText className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+                  </CardHeader>
+                  <CardContent><div className="text-2xl font-bold text-purple-900 dark:text-purple-100">{stats.applications || 0}</div></CardContent>
+                </Card>
+              </Link>
+              <Link href="/dashboard/job-seeker/interviews" className="flex">
+                <Card className="modern-card bg-orange-50/50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full">
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium text-orange-800 dark:text-orange-200">Interviews</CardTitle>
+                    <Calendar className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                  </CardHeader>
+                  <CardContent><div className="text-2xl font-bold text-orange-900 dark:text-orange-100">{stats.interviewRequests || 0}</div></CardContent>
+                </Card>
+              </Link>
+              <Link href="/dashboard/job-seeker/messages" className="flex">
+                <Card className="modern-card bg-green-50/50 dark:bg-green-900/20 border-green-200 dark:border-green-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full">
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium text-green-800 dark:text-green-200">Messages</CardTitle>
+                    <MessageSquare className="h-4 w-4 text-green-600 dark:text-green-400" />
+                  </CardHeader>
+                  <CardContent><div className="text-2xl font-bold text-green-900 dark:text-green-100">{stats.conversations || 0}</div></CardContent>
+                </Card>
+              </Link>
             </div>
 
             {/* Available Jobs */}
             <Card className="modern-card">
               <CardHeader>
                 <CardTitle>Available Jobs</CardTitle>
-                <CardDescription>Browse and apply for jobs that match your profile.</CardDescription>
+                <CardDescription>Use our AI-powered search to find your next role.</CardDescription>
               </CardHeader>
-              <CardContent>
-                {/* Filters */}
-                <div className="flex flex-col md:flex-row gap-4 mb-6">
-                  <div className="relative flex-grow">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input placeholder="Search by title, company, or skill..." className="pl-10" />
-                  </div>
-                  <div className="relative">
-                     <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input placeholder="Location" className="pl-10" />
-                  </div>
-                  <Button className="btn-gradient"><Search className="w-4 h-4 mr-2" />Find Jobs</Button>
+              <CardContent className="space-y-6">
+                <div className="relative">
+                  <Sparkles className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-primary" />
+                  <Input
+                    placeholder="e.g., 'senior react developer in Nairobi...'"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyPress={(e) => e.key === 'Enter' && handleSearch()}
+                    className="pl-10 pr-24 h-12 text-base input-modern"
+                  />
+                  <Button
+                    onClick={handleSearch}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 btn-gradient btn-search-submit"
+                    disabled={isSearching || !searchQuery.trim()}
+                  >
+                    {isSearching ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Send className="w-4 h-4" />}
+                  </Button>
                 </div>
 
-                {/* Job List */}
-                <div className="space-y-4">
-                  {jobs.length > 0 ? jobs.slice(0, 5).map(job => (
-                    <Card key={job.id} className="hover:shadow-md transition-shadow">
-                      <CardContent className="p-4 flex flex-col sm:flex-row items-start gap-4">
-                        <Avatar className="h-12 w-12 rounded-md">
-                          <AvatarImage src={job.company.logoUrl || ''} />
-                          <AvatarFallback className="rounded-md bg-primary/10">
-                            <Building className="w-6 h-6 text-primary" />
-                          </AvatarFallback>
-                        </Avatar>
-                        <div className="flex-grow">
-                          <div className="flex justify-between items-start">
-                            <div>
-                              <Link href={`/jobs/${job.id}`} className="font-semibold text-lg hover:underline">{job.title}</Link>
-                              <p className="text-sm text-muted-foreground">{job.company.name}</p>
+                {isSearching ? (
+                  <SkeletonList count={3} />
+                ) : hasSearched ? (
+                  searchResults.length > 0 ? (
+                    <div className="space-y-4">
+                      {searchResults.map(job => (
+                        <Card key={job.id} className="hover:shadow-lg transition-shadow duration-300 border-border/50">
+                          <CardContent className="p-4 flex flex-col sm:flex-row items-start gap-4">
+                            <Avatar className="h-12 w-12 rounded-md">
+                              <AvatarImage src={job.company.logoUrl || ''} alt={job.company.name} />
+                              <AvatarFallback className="rounded-md bg-primary/10">
+                                <Building className="w-6 h-6 text-primary" />
+                              </AvatarFallback>
+                            </Avatar>
+                            <div className="flex-grow">
+                              <div className="flex justify-between items-start">
+                                <div>
+                                  <h3 onClick={() => setSelectedJob(job)} className="font-semibold text-lg hover:underline cursor-pointer text-foreground">
+                                    {job.title}
+                                  </h3>
+                                  <p className="text-sm text-muted-foreground">{job.company.name}</p>
+                                </div>
+                                <div className="text-right">
+                                  <p className="font-semibold text-foreground">
+                                    {job.salaryMin && job.salaryMax 
+                                      ? `Kshs ${
+                                          job.salaryMin >= 1000 ? `${Math.round(job.salaryMin / 1000)}k` : job.salaryMin
+                                        } - ${
+                                          job.salaryMax >= 1000 ? `${Math.round(job.salaryMax / 1000)}k` : job.salaryMax
+                                        }`
+                                      : 'Competitive'}
+                                  </p>
+                                  <p className="text-xs text-muted-foreground">{job.location}</p>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 mt-3">
+                                {getEmploymentTypeBadge(job.employmentType)}
+                                {getRemoteTypeBadge(job.remoteType)}
+                                {getExperienceLevelBadge(job.experienceLevel)}
+                                <Badge variant="outline" className="font-normal text-xs border-green-200 dark:border-green-700 bg-green-50 dark:bg-green-900/50 text-green-800 dark:text-green-200">
+                                  <Clock className="w-3 h-3 mr-1.5"/>Posted: {new Date(job.createdAt).toLocaleDateString()}
+                                </Badge>
+                                {job.applicationDeadline && (
+                                  <Badge variant="outline" className="font-normal text-xs border-orange-200 dark:border-orange-700 bg-orange-50 dark:bg-orange-900/50 text-orange-800 dark:text-orange-200">
+                                    <Calendar className="w-3 h-3 mr-1.5"/>Deadline: {new Date(job.applicationDeadline).toLocaleDateString()}
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5 mt-3">
+                                {job.skills.slice(0, 5).map(({ skill }) => (
+                                  <div key={skill.id}>
+                                    {getSkillBadge(skill.name)}
+                                  </div>
+                                ))}
+                              </div>
                             </div>
-                            <div className="text-right">
-                              <p className="font-semibold text-foreground">
-                                {job.salaryMin && job.salaryMax ? `$${job.salaryMin/1000}k - $${job.salaryMax/1000}k` : 'Competitive'}
-                              </p>
-                              <p className="text-xs text-muted-foreground">{job.location}</p>
+                            <div className="flex sm:flex-col gap-2 w-full sm:w-auto pt-2 sm:pt-0 sm:min-w-[100px]">
+                              <Button size="sm" className="flex-1" onClick={() => setSelectedJob(job)}>View</Button>
+                              <Button 
+                                size="sm" 
+                                variant="outline" 
+                                className="flex-1" 
+                                onClick={() => setJobToApply(job)} 
+                                disabled={isPending || appliedJobIds.has(job.id)}
+                              >{appliedJobIds.has(job.id) ? 'Applied' : 'Apply'}</Button>
                             </div>
-                          </div>
-                          <div className="flex flex-wrap gap-2 mt-3">
-                            <Badge variant="outline">{job.employmentType}</Badge>
-                            <Badge variant="outline">{job.remoteType}</Badge>
-                            {job.skills.slice(0, 3).map(({ skill }) => (
-                              <Badge key={skill.id} variant="secondary">{skill.name}</Badge>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="flex sm:flex-col gap-2 w-full sm:w-auto pt-2 sm:pt-0">
-                          <Button size="sm" className="flex-1" onClick={() => setSelectedJob(job)}>View</Button>
-                          <Button size="sm" variant="outline" className="flex-1" onClick={() => handleQuickApply(job)} disabled={isPending}>Apply</Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  )) : (
-                    <div className="text-center py-12 text-muted-foreground">
-                      <Briefcase className="w-10 h-10 mx-auto mb-3 text-slate-400" />
-                      <p>No jobs available right now. Check back later!</p>
+                          </CardContent>
+                        </Card>
+                      ))}
                     </div>
-                  )}
-                </div>
-                {jobs.length > 5 && (
-                  <div className="text-center mt-6">
-                    <Button variant="outline" asChild>
-                      <Link href="/jobs">View All Jobs</Link>
-                    </Button>
+                  ) : (
+                    <div className="text-center py-12 text-muted-foreground">
+                      <EyeOff className="w-12 h-12 mx-auto mb-4 text-slate-400" />
+                      <h3 className="text-lg font-medium text-foreground mb-1">No jobs found</h3>
+                      <p>Your search for &quot;{searchQuery}&quot; didn&apos;t return any results. Try a different query.</p>
+                    </div>
+                  )
+                ) : (
+                  <div className="text-center py-8">
+                    <h3 className="text-lg font-semibold text-foreground mb-2">Describe your ideal job</h3>
+                    <p className="text-muted-foreground mb-4">Search by title, skills, location, experience level, and more.</p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <Button size="sm" variant="outline" className="font-normal" onClick={() => handleExampleSearch('senior react developer in Nairobi')}>
+                        &quot;senior react developer in Nairobi&quot;
+                      </Button>
+                      <Button size="sm" variant="outline" className="font-normal" onClick={() => handleExampleSearch('remote marketing manager roles')}>
+                        &quot;remote marketing manager roles&quot;
+                      </Button>
+                      <Button size="sm" variant="outline" className="font-normal" onClick={() => handleExampleSearch('entry level data analyst jobs')}>
+                        &quot;entry level data analyst jobs&quot;
+                      </Button>
+                    </div>
                   </div>
                 )}
               </CardContent>
@@ -375,7 +527,22 @@ export default function JobSeekerDashboard() {
         <JobDialog 
           job={selectedJob} 
           open={!!selectedJob} 
-          onOpenChange={(isOpen) => !isOpen && setSelectedJob(null)} 
+          onOpenChange={(isOpen) => !isOpen && setSelectedJob(null)}
+          onApplyClick={(job) => {
+            setSelectedJob(null); // Close the JobDialog
+            setJobToApply(job);   // Open the ApplyJobDialog
+          }}
+          isApplied={!!selectedJob && appliedJobIds.has(selectedJob.id)}
+        />
+
+        <ApplyJobDialog
+          job={jobToApply}
+          profile={profile}
+          open={!!jobToApply}
+          onOpenChange={(isOpen) => !isOpen && setJobToApply(null)}
+          onConfirmApply={handleConfirmApply}
+          isApplying={isPending}
+          hasApplied={!!jobToApply && appliedJobIds.has(jobToApply.id)}
         />
 
       </div>

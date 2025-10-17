@@ -85,6 +85,23 @@ export async function POST(req: Request) {
       data: { status: "INTERVIEW" },
     });
 
+    // Create a notification for the job seeker
+    const jobSeeker = await prisma.jobSeeker.findUnique({
+      where: { id: jobSeekerId },
+      select: { userId: true },
+    });
+
+    if (jobSeeker?.userId) {
+      await prisma.notification.create({
+        data: {
+          userId: jobSeeker.userId,
+          type: "INTERVIEW_SCHEDULED",
+          message: `You have been invited to an interview for the position: ${title}.`,
+          link: `/dashboard/job-seeker/interviews`,
+        },
+      });
+    }
+
     return NextResponse.json(newInterview, { status: 201 });
   } catch (error) {
     console.error("[INTERVIEWS_POST]", error);
@@ -129,6 +146,23 @@ export async function PUT(req: Request) {
         status: "RESCHEDULED",
       },
     });
+
+    // Create a notification for the job seeker about the update
+    const jobSeeker = await prisma.jobSeeker.findUnique({
+      where: { id: updatedInterview.jobSeekerId },
+      select: { userId: true },
+    });
+
+    if (jobSeeker?.userId) {
+      await prisma.notification.create({
+        data: {
+          userId: jobSeeker.userId,
+          type: "INTERVIEW_UPDATED",
+          message: `Your interview for "${updatedInterview.title}" has been updated.`,
+          link: `/dashboard/job-seeker/interviews`,
+        },
+      });
+    }
 
     return NextResponse.json(updatedInterview);
   } catch (error: any) {

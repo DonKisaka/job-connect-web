@@ -1,108 +1,41 @@
 import { NextResponse } from "next/server"
-import { getServerSession } from "next-auth"
+import { getServerSession } from "next-auth/next"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import { z } from "zod"
 
-const experienceSchema = z.object({
-  id: z.string(),
-  role: z.string(),
-  company: z.string(),
-  description: z.string().optional().nullable(),
-  from: z.string(),
-  to: z.string().optional().nullable(),
-})
+export async function GET(req: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session || session.user.role !== 'JOB_SEEKER') {
+    return new NextResponse("Unauthorized", { status: 401 });
+  }
 
-const educationSchema = z.object({
-  id: z.string(),
-  school: z.string(),
-  degree: z.string(),
-  year: z.string().optional().nullable(),
-})
-
-const skillSchema = z.object({
-  name: z.string(),
-  level: z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED", "EXPERT"]),
-});
-
-const profileUpdateSchema = z.object({
-  fullName: z.string().min(1, "Full name is required"),
-  headline: z.string().optional(),
-  about: z.string().optional(),
-  location: z.string().optional(),
-  phone: z.string().optional().nullable(),
-  availability: z.enum(["OPEN", "ACTIVELY_SEARCHING", "NOT_LOOKING"]).optional(),
-  salaryMin: z.union([z.string(), z.number()]).optional().nullable(),
-  salaryMax: z.union([z.string(), z.number()]).optional().nullable(),
-  experienceLevel: z.enum(["ENTRY", "JUNIOR", "MID", "SENIOR", "LEAD", "EXECUTIVE"]).optional().nullable(),
-  noticePeriod: z.string().optional().nullable(),
-  remotePreference: z.enum(["REMOTE", "ONSITE", "HYBRID"]).optional(),
-  resumeUrl: z.string().url().optional().nullable(),
-  website: z
-    .string()
-    .optional()
-    .nullable()
-    .transform((val) => (val === "" || z.string().url().safeParse(val).success ? val : null)),
-  skills: z.array(skillSchema).optional(),
-  avatar: z.string().optional(),
-  experience: z.array(experienceSchema).optional(),
-  education: z.array(educationSchema).optional(),
-})
-
-export async function GET() {
   try {
-    const session = await getServerSession(authOptions)
-
-    if (!session?.user?.id || session.user.role !== "JOB_SEEKER") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
-
     const jobSeeker = await prisma.jobSeeker.findUnique({
       where: { userId: session.user.id },
-      select: {
-        title: true,
-        location: true,
-        bio: true,
-        website: true,
-        phone: true,
-        salaryMin: true,
-        salaryMax: true,
-        availability: true,
-        resumeUrl: true,
-        experienceLevel: true,
-        noticePeriod: true,
-        remotePreference: true,
+      include: {
         user: {
-          select: {
-            name: true,
-            email: true,
-            image: true,
-          },
+          select: { name: true, email: true, image: true }
         },
-        skills: {
-          select: {
-            skill: true,
-            level: true,
-          },
-        },
-        experiences: { orderBy: { startDate: "desc" } },
-        educations: { orderBy: { endDate: "desc" } },
+        skills: { include: { skill: true } },
+        experiences: true,
+        educations: true,
       },
-    })
+    });
 
     if (!jobSeeker) {
-      return NextResponse.json({ error: "Profile not found" }, { status: 404 })
+      return new NextResponse("Profile not found", { status: 404 });
     }
 
-    const profileData = {
+    const response = {
       avatar: jobSeeker.user.image,
       fullName: jobSeeker.user.name,
       email: jobSeeker.user.email,
       headline: jobSeeker.title,
       about: jobSeeker.bio,
       location: jobSeeker.location,
-      phone: jobSeeker.phone,
       website: jobSeeker.website,
+      phone: jobSeeker.phone,
+      skills: jobSeeker.skills.map(s => ({ name: s.skill.name, level: s.level })),
       availability: jobSeeker.availability,
       salaryMin: jobSeeker.salaryMin,
       salaryMax: jobSeeker.salaryMax,
@@ -110,158 +43,144 @@ export async function GET() {
       experienceLevel: jobSeeker.experienceLevel,
       noticePeriod: jobSeeker.noticePeriod,
       remotePreference: jobSeeker.remotePreference,
-      skills: jobSeeker.skills.map((s) => ({ name: s.skill.name, level: s.level })),
-      experience: jobSeeker.experiences.map(exp => ({
-        ...exp,
-        role: exp.title,
-        from: new Date(exp.startDate).getFullYear().toString(),
-        to: exp.endDate ? new Date(exp.endDate).getFullYear().toString() : 'Present',
-      })).sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()),
-      education: jobSeeker.educations.map(edu => ({...edu, school: edu.institution, year: edu.endDate ? new Date(edu.endDate).getFullYear().toString() : '' })),
-    }
+      profileVisibility: jobSeeker.profileVisibility,
+      experience: jobSeeker.experiences,
+      education: jobSeeker.educations,
+    };
 
-    return NextResponse.json(profileData)
+    return NextResponse.json(response);
   } catch (error) {
-    console.error("Error fetching job seeker profile:", error)
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    )
+    console.error("[PROFILE_JOB_SEEKER_GET]", error);
+    return new NextResponse("Internal Error", { status: 500 });
   }
 }
 
 export async function POST(req: Request) {
+  const session = await getServerSession(authOptions);
+  if (!session || session.user.role !== 'JOB_SEEKER') {
+    return new NextResponse("Unauthorized", { status: 401 });
+  }
+
   try {
-    const session = await getServerSession(authOptions)
+    const body = await req.json();
+    const { fullName, avatar, skills, experience, education, ...jobSeekerData } = body;
 
-    if (!session?.user?.id || session.user.role !== "JOB_SEEKER") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
+    // 1. Update the User model for name and image
+    await prisma.user.update({
+      where: { id: session.user.id },
+      data: {
+        name: fullName,
+        image: avatar,
+      },
+    });
 
-    const body = await req.json()
-    const parsedBody = profileUpdateSchema.parse(body)
-    const {
-      fullName,
-      headline,
-      about,
-      location,
-      phone,
-      website,
-      availability,
-      salaryMin,
-      salaryMax,
-      resumeUrl,
-      experienceLevel,
-      noticePeriod,
-      remotePreference,
-      avatar,
-      experience,
-      education,
-    } = parsedBody
+    // 2. Upsert skills and get their IDs
+    const skillOps = (skills || []).map((skill: { name: string; level: any }) =>
+      prisma.skill.upsert({
+        where: { name: skill.name },
+        update: {},
+        create: { name: skill.name },
+      })
+    );
+    const skillRecords = await prisma.$transaction(skillOps);
+    const skillIdMap = new Map(skillRecords.map(s => [s.name, s.id]));
 
-    // Upsert skills and get their IDs
-    const skillUpsertOps =
-      parsedBody.skills?.map((skill) =>
-        prisma.skill.upsert({
-          where: { name: skill.name },
-          update: {},
-          create: { name: skill.name, category: "TECHNICAL" },
-        })
-      ) ?? []
-    const upsertedSkills = await prisma.$transaction(skillUpsertOps)
-
-    const skillRecords = upsertedSkills.map((dbSkill, index) => ({ ...dbSkill, level: parsedBody.skills![index].level }))
-
-    const jobSeekerProfile = await prisma.jobSeeker.findUnique({
+    const jobSeeker = await prisma.jobSeeker.findUnique({
       where: { userId: session.user.id },
-      select: { id: true },
-    })
-    if (!jobSeekerProfile) return NextResponse.json({ error: "Profile not found" }, { status: 404 })
+      select: { id: true }
+    });
 
-    const [user, jobSeeker] = await prisma.$transaction([
-      prisma.user.update({
-        where: { id: session.user.id },
-        data: { name: fullName, image: avatar },
-      }),
-      prisma.jobSeeker.update({
-        where: { userId: session.user.id },
-        data: {
-          title: headline,
-          bio: about,
-          location,
-          phone,
-          website,
-          availability,
-          salaryMin: salaryMin ? parseInt(String(salaryMin), 10) : null,
-          salaryMax: salaryMax ? parseInt(String(salaryMax), 10) : null,
-          resumeUrl,
-          experienceLevel,
-          noticePeriod,
-          remotePreference,
-          skills: skillRecords.length > 0 ? {
-            deleteMany: {}, // Clear existing skills
-            create: skillRecords.map((skill) => ({
-              skill: { connect: { id: skill.id } },
-              level: skill.level,
-            })),
-          } : undefined,
+    // Prepare IDs lists for deletion sync
+    const existingExperienceIds = (experience || [])
+      .filter((exp: { id: string }) => exp.id && !exp.id.startsWith('new_'))
+      .map((exp: { id: string }) => exp.id);
+
+    const existingEducationIds = (education || [])
+      .filter((edu: { id: string }) => edu.id && !edu.id.startsWith('new_'))
+      .map((edu: { id: string }) => edu.id);
+
+    // 3. Update the JobSeeker profile
+    const updateProfilePromise = prisma.jobSeeker.update({
+      where: { userId: session.user.id },
+      data: {
+        title: jobSeekerData.headline,
+        bio: jobSeekerData.about,
+        location: jobSeekerData.location,
+        website: jobSeekerData.website,
+        phone: jobSeekerData.phone,
+        availability: jobSeekerData.availability,
+        salaryMin: jobSeekerData.salaryMin ? parseInt(String(jobSeekerData.salaryMin), 10) : null,
+        salaryMax: jobSeekerData.salaryMax ? parseInt(String(jobSeekerData.salaryMax), 10) : null,
+        resumeUrl: jobSeekerData.resumeUrl,
+        experienceLevel: jobSeekerData.experienceLevel,
+        noticePeriod: jobSeekerData.noticePeriod,
+        remotePreference: jobSeekerData.remotePreference,
+        profileVisibility: jobSeekerData.profileVisibility,
+        skills: {
+          deleteMany: {}, // Clear existing skills
+          create: (skills || []).map((skill: { name: string; level: any }) => ({
+            skillId: skillIdMap.get(skill.name)!,
+            level: skill.level,
+          })),
         },
-        include: { experiences: true, educations: true },
-      }),
-    ])
+      },
+    });
 
-    // Handle Experience updates
-    const experienceUpdates = experience?.map(exp => {
-      const startDate = new Date(`${exp.from}-01-01`);
-      const endDate = exp.to && exp.to !== 'Present' ? new Date(`${exp.to}-01-01`) : null;
-
+    // 4. Handle Experience updates
+    const experienceUpdates = (experience || []).map((exp: { id: string; title: string; company: string; description: string | null; startDate: string; endDate: string | null; current: boolean; }) => {
       const data = {
-        jobSeekerId: jobSeekerProfile.id,
-        title: exp.role, // Maps frontend 'role' to backend 'title'
+        jobSeekerId: jobSeeker!.id,
+        title: exp.title,
         company: exp.company,
         description: exp.description,
-        startDate: startDate,
-        endDate: endDate,
-      }
+        current: exp.current,
+        startDate: new Date(exp.startDate),
+        endDate: exp.endDate ? new Date(exp.endDate) : null,
+      };
       return prisma.experience.upsert({
-        where: { id: exp.id.startsWith('new_') ? `_` : exp.id },
+        where: { id: exp.id.startsWith('new_') ? `_` : exp.id }, // a new record won't have a real ID
         create: data,
         update: data,
-      })
-    }) ?? [];
+      });
+    });
 
-    // Handle Education updates
-    const educationUpdates = education?.map(edu => {
-      const endDate = edu.year ? new Date(`${edu.year}-01-01`) : null;
+    // 5. Handle Education updates
+    const educationUpdates = (education || []).map((edu: { id: string; institution: string; degree: string; field: string | null; startDate: string; endDate: string | null; current: boolean; }) => {
       const data = {
-        jobSeekerId: jobSeekerProfile.id,
-        institution: edu.school, // Maps frontend 'school' to backend 'institution'
+        jobSeekerId: jobSeeker!.id,
+        institution: edu.institution,
         degree: edu.degree,
-        field: '', // Not in form
-        endDate: endDate,
-        startDate: endDate || new Date(), // Placeholder, as it's not in the form
-      }
+        field: edu.field,
+        startDate: new Date(edu.startDate),
+        endDate: edu.endDate ? new Date(edu.endDate) : null,
+        current: edu.current,
+      };
       return prisma.education.upsert({
         where: { id: edu.id.startsWith('new_') ? `_` : edu.id },
         create: data,
         update: data,
-      })
-    }) ?? [];
+      });
+    });
 
-    await prisma.$transaction([
+    const deleteExperiencesPromise = (existingExperienceIds.length > 0)
+      ? prisma.experience.deleteMany({ where: { jobSeekerId: jobSeeker!.id, id: { notIn: existingExperienceIds } } })
+      : prisma.experience.deleteMany({ where: { jobSeekerId: jobSeeker!.id } });
+
+    const deleteEducationsPromise = (existingEducationIds.length > 0)
+      ? prisma.education.deleteMany({ where: { jobSeekerId: jobSeeker!.id, id: { notIn: existingEducationIds } } })
+      : prisma.education.deleteMany({ where: { jobSeekerId: jobSeeker!.id } });
+
+    const txResults = await prisma.$transaction([
+      updateProfilePromise,
+      deleteExperiencesPromise,
+      deleteEducationsPromise,
       ...experienceUpdates,
-      ...educationUpdates,
+      ...educationUpdates
     ]);
 
-    return NextResponse.json({ message: "Profile updated successfully" })
+    return NextResponse.json(txResults[0]);
   } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.issues }, { status: 400 })
-    }
-    console.error("Error updating job seeker profile:", error)
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    )
+    console.error("[PROFILE_JOB_SEEKER_POST]", error);
+    return new NextResponse("Internal Error", { status: 500 });
   }
 }

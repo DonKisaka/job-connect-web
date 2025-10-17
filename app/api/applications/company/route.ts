@@ -31,7 +31,7 @@ export async function GET(req: Request) {
       take: limit,
       orderBy: { createdAt: 'desc' },
       include: {
-        job: { select: { title: true } },
+        job: { select: { title: true, location: true, salaryMin: true, salaryMax: true, employmentType: true, applicationDeadline: true, status: true} },
         jobSeeker: {
           select: {
             id: true,

@@ -8,9 +8,9 @@ export const dynamic = "force-dynamic"; // Ensure dynamic rendering for params
 
 export async function GET(
   req: Request,
-  { params }: { params: { userId: string } }
+  { params }: { params: { conversationId: string } }
 ) {
-  const { userId: otherUserId } = params;
+  const { conversationId: otherUserId } = params;
 
   try {
     const session = await getServerSession(authOptions);
@@ -46,6 +46,16 @@ export async function GET(
             image: true,
           },
         },
+        application: {
+          include: {
+            job: {
+              select: {
+                status: true,
+                applicationDeadline: true,
+              },
+            },
+          },
+        },
       },
     });
 
@@ -58,9 +68,9 @@ export async function GET(
 
 export async function PUT(
   req: Request,
-  { params }: { params: { userId: string } }
+  { params }: { params: { conversationId: string } }
 ) {
-  const { userId: otherUserId } = params;
+  const { conversationId: otherUserId } = params;
 
   try {
     const session = await getServerSession(authOptions);

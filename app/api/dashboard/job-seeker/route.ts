@@ -1,73 +1,91 @@
-import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
-import { prisma } from '@/lib/prisma';
+import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth/next";
+import { authOptions } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 
 export async function GET(req: Request) {
-  const session = await getServerSession(authOptions);
-
-  if (!session || !session.user || session.user.role !== 'JOB_SEEKER') {
-    return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-  }
-
   try {
-    const userId = session.user.id;
+    const session = await getServerSession(authOptions);
 
-    // Fetch profile and stats in parallel
-    const [profile, applications, interviews, messages] = await Promise.all([
-      prisma.jobSeeker.findUnique({
-        where: { userId },
-        select: {
-          title: true,
-          location: true,
-          salaryMin: true,
-          salaryMax: true,
-          availability: true,
-          bio: true,
-          skills: { select: { skillId: true } },
-          experiences: { select: { id: true } },
-          educations: { select: { id: true } },
-          user: {
-            select: {
-              name: true,
-              image: true,
-            }
-          }
+    if (!session || !session.user || session.user.role !== "JOB_SEEKER") {
+      return new NextResponse("Unauthorized", { status: 401 });
+    }
+
+    const jobSeeker = await prisma.jobSeeker.findUnique({
+      where: { userId: session.user.id },
+      select: {
+        id: true, // Needed for stats counts
+        title: true,
+        location: true,
+        bio: true,
+        availability: true,
+        salaryMin: true,
+        salaryMax: true,
+        profileVisibility: true,
+        skills: {
+          select: {
+            skill: {
+              select: {
+                id: true,
+                name: true,
+              },
+            },
+          },
         },
-      }),
-      prisma.application.count({ where: { jobSeeker: { userId } } }),
-      prisma.interview.count({ where: { jobSeeker: { userId }, status: 'SCHEDULED' } }),
-      prisma.message.findMany({
-        where: { OR: [{ senderId: userId }, { receiverId: userId }] },
-        select: { senderId: true, receiverId: true },
+        experiences: true, // Fetch full experience objects
+        applications: {
+          select: {
+            jobId: true,
+          },
+        },
+        user: {
+          select: {
+            image: true,
+          },
+        },
+      },
+    });
+
+    if (!jobSeeker) {
+      return new NextResponse("Job seeker profile not found", { status: 404 });
+    }
+
+    // Combine user image with the rest of the profile
+    const profile = {
+      ...jobSeeker,
+      image: jobSeeker.user.image,
+      workExperiences: jobSeeker.experiences, // Matching frontend property name
+    };
+    // Clean up the object to match frontend expectations
+    delete (profile as any).user;
+    delete (profile as any).experiences;
+    delete (profile as any).id;
+
+    // Fetch stats in parallel
+    const [applicationCount, interviewCount, messageCount] = await Promise.all([
+      prisma.application.count({ where: { jobSeekerId: jobSeeker.id } }),
+      prisma.interview.count({ where: { jobSeekerId: jobSeeker.id } }),
+      prisma.message.groupBy({
+        by: ['senderId', 'receiverId'],
+        where: {
+          OR: [
+            { senderId: session.user.id },
+            { receiverId: session.user.id },
+          ],
+        },
       }),
     ]);
 
-    // Calculate unique conversations
-    const conversationPartners = new Set(
-      messages.map(msg => (msg.senderId === userId ? msg.receiverId : msg.senderId))
-    );
-
     const stats = {
+      applications: applicationCount,
+      interviewRequests: interviewCount,
+      conversations: new Set(messageCount.map(m => m.senderId === session.user.id ? m.receiverId : m.senderId)).size,
       profileViews: 0, // Placeholder
-      applications: applications,
-      interviewRequests: interviews,
-      conversations: conversationPartners.size,
     };
 
-    return NextResponse.json({
-      profile: profile ? { 
-        ...profile, 
-        name: profile.user.name,
-        image: profile.user.image,
-        workExperiences: profile.experiences, 
-        skills: profile.skills 
-      } : null,
-      stats,
-      activities: [], // Placeholder for activity feed
-    });
+    return NextResponse.json({ profile, stats, activities: [] });
   } catch (error) {
-    console.error('Error fetching job seeker dashboard data:', error);
-    return NextResponse.json({ message: 'Error fetching dashboard data' }, { status: 500 });
+    console.error("[DASHBOARD_JOB_SEEKER_GET]", error);
+    return new NextResponse("Internal Error", { status: 500 });
   }
 }

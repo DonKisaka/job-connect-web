@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import type { Prisma, ExperienceLevel } from "@prisma/client"
+import type { Prisma, ExperienceLevel, ProfileVisibility } from "@prisma/client"
 
 export async function GET(request: NextRequest) {
   try {
@@ -28,7 +28,8 @@ export async function GET(request: NextRequest) {
     const where: Prisma.JobSeekerWhereInput = {
       availability: {
         not: "NOT_LOOKING" // Only show candidates open to opportunities
-      }
+      },
+      profileVisibility: "PUBLIC"
     }
 
     if (location) {

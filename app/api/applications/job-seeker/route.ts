@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
+import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 
@@ -10,32 +10,54 @@ import { prisma } from '@/lib/prisma';
 export async function GET(req: Request) {
   const session = await getServerSession(authOptions);
 
-  if (!session || !session.user || session.user.role !== 'JOB_SEEKER') {
-    return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+  if (!session) {
+    return new NextResponse("Unauthorized", { status: 401 });
+  }
+
+  if (session.user.role !== "JOB_SEEKER") {
+    return new NextResponse("Forbidden", { status: 403 });
   }
 
   try {
-    const jobSeeker = await prisma.jobSeeker.findUnique({
-      where: { userId: session.user.id },
-      select: { id: true },
-    });
-
-    if (!jobSeeker) {
-      return NextResponse.json({ message: 'Job seeker profile not found' }, { status: 404 });
-    }
-
     const applications = await prisma.application.findMany({
-      where: { jobSeekerId: jobSeeker.id },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        job: { select: { title: true, location: true, salaryMin: true, salaryMax: true, description: true, requirements: true } },
-        company: { select: { name: true, logoUrl: true } },
+      where: {
+        jobSeeker: {
+          userId: session.user.id,
+        },
       },
+      include: {
+        // Company info for the application card
+        company: { select: { name: true, logoUrl: true } },
+        // Job details for both the card and the dialog
+        job: {
+          // When using `include`, all scalar fields are fetched by default.
+          // This is the correct way to fetch all job fields AND its relations.
+          include: {
+            company: {
+              select: {
+                name: true,
+                logoUrl: true,
+              },
+            },
+            skills: {
+              include: {
+                skill: {
+                  select: {
+                    id: true,
+                    name: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: { updatedAt: 'desc' },
     });
 
     return NextResponse.json(applications);
   } catch (error) {
     console.error('Error fetching job seeker applications:', error);
-    return NextResponse.json({ message: 'Error fetching applications' }, { status: 500 });
+    return new NextResponse("Internal Error", { status: 500 });
   }
 }
