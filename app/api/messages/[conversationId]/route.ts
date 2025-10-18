@@ -10,7 +10,7 @@ export async function GET(
   req: Request,
   { params }: { params: { conversationId: string } }
 ) {
-  const { conversationId: otherUserId } = params;
+  const { conversationId: applicationId } = await params;
 
   try {
     const session = await getServerSession(authOptions);
@@ -20,13 +20,9 @@ export async function GET(
     }
 
     const currentUserId = session.user.id;
-
     const messages = await prisma.message.findMany({
       where: {
-        OR: [
-          { senderId: currentUserId, receiverId: otherUserId },
-          { senderId: otherUserId, receiverId: currentUserId },
-        ],
+        applicationId: applicationId,
       },
       orderBy: {
         createdAt: "asc", // Order chronologically
@@ -70,7 +66,7 @@ export async function PUT(
   req: Request,
   { params }: { params: { conversationId: string } }
 ) {
-  const { conversationId: otherUserId } = params;
+  const { conversationId: applicationId } = await params;
 
   try {
     const session = await getServerSession(authOptions);
@@ -81,10 +77,10 @@ export async function PUT(
 
     const currentUserId = session.user.id;
 
-    // Mark all messages from otherUserId to currentUserId as read
+    // Mark all messages in this application/conversation sent to the current user as read
     await prisma.message.updateMany({
       where: {
-        senderId: otherUserId,
+        applicationId: applicationId,
         receiverId: currentUserId,
         read: false,
       },

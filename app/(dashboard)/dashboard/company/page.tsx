@@ -1,7 +1,7 @@
 "use client"
 
 import { useSession } from "next-auth/react"
-import type { JobSeeker, Skill, Company, Application, Job, User, Experience, Education, ApplicationStatus } from "@prisma/client"
+import type { JobSeeker, Skill, Company, Application, Job, User, Experience, Education } from "@prisma/client"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState, useMemo } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -29,11 +29,12 @@ import { toast } from "sonner"
 import { CandidateProfileDialog } from "@/components/ui/candidate-profile-dialog"
 import Link from "next/link"
 import { SkeletonList } from "@/components/ui/skeleton"
+import { useConversation } from "@/context/ConversationContext"
 
 type ApplicationWithRelations = Application & {
   job: Pick<Job, 'title' | 'location' | 'salaryMin' | 'salaryMax' | 'employmentType' | 'applicationDeadline' | 'status'>;
   jobSeeker: JobSeeker & {
-    user: Pick<User, 'name' | 'email' | 'image'>; // This is now a full user object from the API
+    user: Pick<User, 'id' | 'name' | 'email' | 'image'>; // This is now a full user object from the API
     skills: { skill: Skill }[];
     experiences: Experience[];
     educations: Education[];
@@ -66,6 +67,7 @@ export default function CompanyDashboard() {
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduledApplicationIds, setScheduledApplicationIds] = useState<Set<string>>(new Set());
   const [scheduledInterviewsCount, setScheduledInterviewsCount] = useState(0);
+  const { setNewConversationInfo } = useConversation();
   useEffect(() => {
     if (status === "loading") return
     
@@ -110,22 +112,6 @@ export default function CompanyDashboard() {
     fetchInitialData();
   }, [session, status, router])
 
-  const handleStatusChange = async (applicationId: string, newStatus: ApplicationStatus) => {
-    try {
-      const response = await fetch(`/api/applications/${applicationId}/status`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus }),
-      });
-      if (response.ok) {
-        toast.success("Application status updated.");
-        // You might want to refresh or update the local state here
-      } else {
-        toast.error("Failed to update status.");
-      }
-    } catch (error) { toast.error("An error occurred."); }
-  };
-
   const handleScheduleInterview = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!schedulingFor) return;
@@ -162,6 +148,19 @@ export default function CompanyDashboard() {
       setIsScheduling(false);
     }
   }
+
+  const handleMessageCandidate = (application: ApplicationWithRelations) => {
+    if (!application) return;
+    setNewConversationInfo({
+      candidateId: application.jobSeeker.user.id,
+      name: application.jobSeeker.user.name,
+      avatar: application.jobSeeker.user.image,
+      applicationId: application.id,
+      jobId: application.jobId ?? undefined,
+      jobTitle: application.job.title,
+    });
+    router.push('/dashboard/company/messages');
+  };
 
   const activeRecentApplications = useMemo(() => {
     return recentApplications.filter(app => app.job.status === 'ACTIVE');
@@ -404,6 +403,7 @@ export default function CompanyDashboard() {
           open={!!viewingCandidate}
           onOpenChange={(isOpen) => !isOpen && setViewingCandidate(null)}
           onSchedule={() => viewingCandidate && setSchedulingFor(viewingCandidate)}
+          onMessage={() => viewingCandidate && handleMessageCandidate(viewingCandidate)}
           isScheduled={!!viewingCandidate && scheduledApplicationIds.has(viewingCandidate.id)}
         />
       </div>

@@ -6,6 +6,9 @@ type NewConversationInfo = {
   candidateId: string;
   name: string | null;
   avatar: string | null;
+  applicationId?: string; // Add applicationId
+  jobId?: string; // Add jobId to the context
+  jobTitle?: string; // Add jobTitle for display
 };
 
 type ConversationContextType = {

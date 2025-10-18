@@ -102,6 +102,7 @@ export default function CompanyCandidates() {
       candidateId: candidate.user.id,
       name: candidate.user.name,
       avatar: candidate.user.image,
+      // Since we don't have a specific application here, we can't pass an ID.
     });
     router.push('/dashboard/company/messages');
   };

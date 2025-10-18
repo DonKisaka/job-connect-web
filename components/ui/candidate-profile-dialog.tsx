@@ -21,11 +21,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { Building, Briefcase, GraduationCap, Mail, MessageSquare, Calendar, User as UserIcon, MapPin, DollarSign } from "lucide-react"
+import { useConversation } from "@/context/ConversationContext";
+import { useRouter } from "next/navigation";
 
 type ApplicationWithFullRelations = Application & {
   job: Pick<Job, 'title' | 'location' | 'salaryMin' | 'salaryMax' | 'employmentType' | 'applicationDeadline' | 'status'>;
   jobSeeker: JobSeeker & {
-    user: Pick<User, 'name' | 'email' | 'image'>;
+    user: Pick<User, 'id' | 'name' | 'email' | 'image'>;
     skills: { skill: Skill }[];
     experiences: (Experience & {
       description?: string | null;
@@ -41,10 +43,11 @@ interface CandidateProfileDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSchedule: (application: ApplicationWithFullRelations) => void;
+  onMessage: (application: ApplicationWithFullRelations) => void;
   isScheduled: boolean;
 }
 
-export function CandidateProfileDialog({ application, open, onOpenChange, onSchedule, isScheduled }: CandidateProfileDialogProps) {
+export function CandidateProfileDialog({ application, open, onOpenChange, onSchedule, onMessage, isScheduled }: CandidateProfileDialogProps) {
   if (!application) return null;
 
   const { jobSeeker, job = { title: 'N/A', location: null, salaryMin: null, salaryMax: null, employmentType: null, applicationDeadline: null, status: 'OPEN' } } = application;
@@ -197,7 +200,7 @@ export function CandidateProfileDialog({ application, open, onOpenChange, onSche
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="flex-1">
+                <div className="flex-1" onClick={() => onMessage(application)}>
                   <Button variant="outline" className="w-full" disabled={isJobClosed}>
                     <MessageSquare className="w-4 h-4 mr-2" /> Message
                   </Button>
