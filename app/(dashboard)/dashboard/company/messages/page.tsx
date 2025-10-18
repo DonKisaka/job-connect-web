@@ -20,6 +20,8 @@ import {
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { ScheduleInterviewDialog } from "@/components/ui/schedule-interview-dialog"
+import { format, isToday, isYesterday, isThisWeek } from 'date-fns';
 import { useConversation } from "@/context/ConversationContext"
 
 export default function CompanyMessages() {
@@ -64,6 +66,7 @@ export default function CompanyMessages() {
   const [currentTime, setCurrentTime] = useState(Date.now());
   const [virtualConversationDetails, setVirtualConversationDetails] = useState<typeof newConversationInfo>(null);
   const newConversationHandled = useRef(false);
+  const [schedulingFor, setSchedulingFor] = useState<Conversation | null>(null);
 
   const { newConversationInfo, setNewConversationInfo } = useConversation();
 
@@ -181,6 +184,24 @@ export default function CompanyMessages() {
     };
   }
 
+  const formatConversationTimestamp = (timestamp: Date | undefined): string => {
+    if (!timestamp) {
+      return '';
+    }
+    const date = new Date(timestamp);
+
+    if (isToday(date)) {
+      return format(date, 'p'); // e.g., 4:30 PM
+    }
+    if (isYesterday(date)) {
+      return 'Yesterday';
+    }
+    if (isThisWeek(date, { weekStartsOn: 1 /* Monday */ })) {
+      return format(date, 'EEEE'); // e.g., Tuesday
+    }
+    return format(date, 'P'); // e.g., 10/27/2023
+  };
+
   const fetchMessages = async (conversationId: string) => {
     setIsMessagesLoading(true);
     try {
@@ -268,43 +289,28 @@ export default function CompanyMessages() {
 
   const [isScheduling, setIsScheduling] = useState(false);
 
-  const handleScheduleInterview = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleScheduleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    
-    const formData = new FormData(e.currentTarget);
-    const data = Object.fromEntries(formData.entries());
+    if (!schedulingFor) return;
 
-    if (!selectedConversation) return;
-
-    // We need an application to link the interview to.
-    // This is a simplification. In a real app, you'd let the user select which job application this is for.
-    // For now, let's find the first application from this job seeker.
-    const applicationsResponse = await fetch(`/api/applications?jobSeekerId=${selectedConversation.id}`);
     setIsScheduling(true);
-    if (!applicationsResponse.ok) {
-      toast.error("Could not verify candidate's application status.");
-      setIsScheduling(false);
-      return;
-    }
-
-    const applications = await applicationsResponse.json();
-    if (!applications || applications.length === 0) {
-      toast.error("No application found for this candidate. Cannot schedule interview.");
-      setIsScheduling(false);
-      return;
-    }
-    const applicationId = applications[0].id;
+    const formData = new FormData(e.currentTarget);
+    const data = {
+      ...Object.fromEntries(formData.entries()),
+      applicationId: schedulingFor.id, // The conversation ID is the application ID
+      jobSeekerId: schedulingFor.jobSeekerUserId,
+    };
 
     try {
       const response = await fetch('/api/interviews/company', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...data, jobSeekerId: applications[0].jobSeekerId, applicationId }),
+        body: JSON.stringify(data),
       });
 
       if (response.ok) {
         toast.success("Interview scheduled successfully!");
-        document.getElementById('close-schedule-dialog')?.click(); // Close the dialog
+        setSchedulingFor(null); // Close the dialog
       } else {
         toast.error("Failed to schedule interview.");
       }
@@ -375,7 +381,7 @@ export default function CompanyMessages() {
                           <div className="flex items-center justify-between">
                             <h3 className="font-semibold text-foreground truncate pr-2">{conversation.name}</h3>
                             <span className="text-xs text-muted-foreground whitespace-nowrap">
-                              {conversation.timestamp ? new Date(conversation.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                              {formatConversationTimestamp(conversation.timestamp)}
                             </span>
                           </div>
                           {conversation.job?.title && (
@@ -409,43 +415,9 @@ export default function CompanyMessages() {
                         </div>
                       </div>
                       <div className="flex items-center space-x-2">
-                        <Dialog>
-                          <DialogTrigger asChild>
-                            <Button variant="outline" size="sm"><Calendar className="w-4 h-4 mr-2" />Schedule Interview</Button>
-                          </DialogTrigger>
-                          <DialogContent>
-                            <DialogHeader>
-                              <DialogTitle>Schedule Interview with {selectedConversation.name}</DialogTitle>
-                            </DialogHeader>
-                            <form onSubmit={handleScheduleInterview} className="space-y-4">
-                              <div>
-                                <Label htmlFor="title">Interview Title</Label>
-                                <Input id="title" name="title" placeholder="e.g., Technical Screening" required />
-                              </div>
-                              <div>
-                                <Label htmlFor="scheduledAt">Date and Time</Label>
-                                <Input id="scheduledAt" name="scheduledAt" type="datetime-local" required />
-                              </div>
-                              <div>
-                                <Label htmlFor="duration">Duration (minutes)</Label>
-                                <Select name="duration" defaultValue="60">
-                                  <SelectTrigger><SelectValue placeholder="Select duration" /></SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="30">30 minutes</SelectItem>
-                                    <SelectItem value="45">45 minutes</SelectItem>
-                                    <SelectItem value="60">60 minutes</SelectItem>
-                                    <SelectItem value="90">90 minutes</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              </div>
-                              <div>
-                                <Label htmlFor="meetingUrl">Meeting URL (optional)</Label>
-                                <Input id="meetingUrl" name="meetingUrl" placeholder="e.g., https://meet.google.com/xyz-abc-def" />
-                              </div>
-                              <Button type="submit" disabled={isScheduling}>{isScheduling ? "Scheduling..." : "Schedule Interview"}</Button>
-                            </form>
-                          </DialogContent>
-                        </Dialog>
+                        <Button variant="outline" size="sm" className="btn-gradient" onClick={() => setSchedulingFor(selectedConversation)}>
+                          <Calendar className="w-4 h-4 mr-2" />Schedule Interview
+                        </Button>
                       </div>
                     </div>
                   </div>
@@ -490,6 +462,19 @@ export default function CompanyMessages() {
               )}
           </div>
         </div>
+
+        <ScheduleInterviewDialog
+          application={schedulingFor ? {
+            id: schedulingFor.id,
+            job: { title: schedulingFor.job?.title || 'N/A' },
+            jobSeeker: { user: { name: schedulingFor.name, email: null, image: schedulingFor.logoUrl } }
+          } as any : null}
+          open={!!schedulingFor}
+          onOpenChange={(isOpen) => !isOpen && setSchedulingFor(null)}
+          onSubmit={handleScheduleSubmit}
+          isScheduling={isScheduling}
+        />
+
     </div>
   )
 }

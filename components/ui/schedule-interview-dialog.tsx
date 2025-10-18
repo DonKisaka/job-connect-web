@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea"
 
 type ApplicationWithRelations = Application & {
   job: Pick<Job, 'title'>;
-  jobSeeker: JobSeeker & {
+  jobSeeker: Partial<JobSeeker> & {
     user: Pick<User, 'name' | 'email' | 'image'>;
   };
 };

@@ -69,13 +69,6 @@ export async function GET(req: NextRequest) {
       applications.map(async (app) => {
         const otherUser = session.user.role === 'COMPANY' ? app.jobSeeker.user : app.company.user;
         
-        // Filter out conversations for expired/closed jobs for job seekers, unless `include=all`
-        if (session.user.role === 'JOB_SEEKER' && !includeAll) {
-          if (app.job && (app.job.status !== 'ACTIVE' || (app.job.applicationDeadline && new Date(app.job.applicationDeadline) < new Date()))) {
-            return null;
-          }
-        }
-
         const [lastMessage, unreadCount] = await Promise.all([
           prisma.message.findFirst({
             where: { applicationId: app.id },

@@ -9,6 +9,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { DashboardNav } from "@/components/layout/dashboard-nav"
 import { Skeleton } from "@/components/ui/skeleton"
+import { format, isToday, isYesterday, isThisWeek } from 'date-fns';
 import { MessageSquare, Send, Search, Building } from "lucide-react"
 
 export default function JobSeekerMessages() {
@@ -95,6 +96,24 @@ export default function JobSeekerMessages() {
     } finally {
       setIsConversationsLoading(false);
     }
+  };
+
+  const formatConversationTimestamp = (timestamp: Date | undefined): string => {
+    if (!timestamp) {
+      return '';
+    }
+    const date = new Date(timestamp);
+
+    if (isToday(date)) {
+      return format(date, 'p'); // e.g., 4:30 PM
+    }
+    if (isYesterday(date)) {
+      return 'Yesterday';
+    }
+    if (isThisWeek(date, { weekStartsOn: 1 /* Monday */ })) {
+      return format(date, 'EEEE'); // e.g., Tuesday
+    }
+    return format(date, 'P'); // e.g., 10/27/2023
   };
 
   const handleConversationSelect = (conversation: Conversation) => {
@@ -235,7 +254,7 @@ export default function JobSeekerMessages() {
                       <div className="flex items-center justify-between">
                         <h3 className="font-semibold text-foreground truncate pr-2">{convo.name}</h3>
                         <span className="text-xs text-muted-foreground whitespace-nowrap">
-                          {convo.timestamp ? new Date(convo.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                          {formatConversationTimestamp(convo.timestamp)}
                         </span>
                       </div>
                       {convo.job?.title && (
