@@ -20,7 +20,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { Building, Briefcase, GraduationCap, Mail, MessageSquare, Calendar, User as UserIcon, MapPin, DollarSign } from "lucide-react"
+import { Building, Briefcase, GraduationCap, Mail, MessageSquare, Calendar, User as UserIcon, MapPin, DollarSign, Clock } from "lucide-react"
 import { useConversation } from "@/context/ConversationContext";
 import { useRouter } from "next/navigation";
 
@@ -108,24 +108,26 @@ export function CandidateProfileDialog({ application, open, onOpenChange, onSche
 
         <ScrollArea className="flex-1  overflow-auto">
           <div className="p-6 space-y-6">
-            <section>
-              <h4 className="font-semibold text-lg mb-3">Applied For</h4>
-              <div className="p-4 rounded-lg border bg-accent/50">
-                <h5 className="font-semibold text-base">{job.title}</h5>
-                <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground mt-2">
-                  <div className="flex items-center gap-1.5"><MapPin className="w-4 h-4" /> {job.location || 'N/A'}</div>
-                  <div className="flex items-center gap-1.5">{getSalaryBadge(job)}</div>
-                  <div className="flex items-center gap-1.5">{getEmploymentTypeBadge(job.employmentType)}</div>
+            <section className="p-4 rounded-lg border bg-gradient-to-br from-accent/20 to-accent/50 dark:from-accent/10 dark:to-accent/20">
+              <h4 className="font-semibold text-lg mb-3 flex items-center gap-2">
+                <Briefcase className="w-5 h-5 text-primary" />
+                <span>Applied For</span>
+              </h4>
+              <div className="space-y-3">
+                <h5 className="font-bold text-xl text-foreground">{job.title}</h5>
+                <div className="flex items-center flex-wrap gap-2 text-sm">
+                  <Badge variant="outline" className="font-normal text-xs border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200"><MapPin className="w-3 h-3 mr-1.5" /> {job.location || 'N/A'}</Badge>
+                  {getSalaryBadge(job)}
+                  {getEmploymentTypeBadge(job.employmentType)}
                 </div>
-                <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground mt-3">
-                  <div className="flex items-center gap-1.5">
-                    <Calendar className="w-3 h-3" />
-                    <span>Applied: {new Date(application.createdAt).toLocaleDateString()}</span>
-                  </div>
+                <div className="flex items-center flex-wrap gap-2 text-xs">
+                  <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                    <Calendar className="w-3 h-3 mr-1.5" />Applied: {new Date(application.createdAt).toLocaleDateString()}
+                  </Badge>
                   {job.applicationDeadline && (
-                    <div className="flex items-center gap-1.5">
-                      <span>Deadline: {new Date(job.applicationDeadline).toLocaleDateString()}</span>
-                    </div>
+                    <Badge variant="outline" className="font-normal text-xs border-orange-200 dark:border-orange-700 bg-orange-50 dark:bg-orange-900/50 text-orange-800 dark:text-orange-200">
+                      <Clock className="w-3 h-3 mr-1.5" />Deadline: {new Date(job.applicationDeadline).toLocaleDateString()}
+                    </Badge>
                   )}
                 </div>
               </div>

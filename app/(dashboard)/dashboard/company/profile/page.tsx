@@ -109,7 +109,7 @@ export default function CompanyProfile() {
 
   if (status === "loading" || isLoading || !formData) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20">
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
         <DashboardNav userType="company" />
         <main className="container mx-auto px-4 py-8"><SkeletonList count={4} /></main>
       </div>
@@ -117,7 +117,7 @@ export default function CompanyProfile() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-background via-background to-muted/20">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
       <DashboardNav userType="company" />
       <div className="container mx-auto px-4 py-8">
         <div className="mb-8 flex items-center justify-between">
@@ -144,11 +144,15 @@ export default function CompanyProfile() {
               </CardHeader>
               <CardContent className="space-y-4 text-center">
                 <div className="text-3xl font-bold text-primary">{profileCompletion}%</div>
-                <Progress value={profileCompletion} />
-                <div className="space-y-2 text-left">
-                  <div className="flex items-center gap-2"><span>{formData.logoUrl ? <CheckCircle className="text-green-500"/> : <AlertCircle className="text-yellow-500"/>}</span><span>Company Logo</span></div>
-                  <div className="flex items-center gap-2"><span>{formData.description ? <CheckCircle className="text-green-500"/> : <AlertCircle className="text-yellow-500"/>}</span><span>Company Description</span></div>
-                  <div className="flex items-center gap-2"><span>{formData.location ? <CheckCircle className="text-green-500"/> : <AlertCircle className="text-yellow-500"/>}</span><span>Location</span></div>
+                <Progress value={profileCompletion} className="w-full" />
+                <div className="space-y-2 pt-2 text-left text-sm text-muted-foreground">
+                  <div className="flex items-center gap-2"><span>{formData.logoUrl ? <CheckCircle className="w-4 h-4 text-green-500"/> : <AlertCircle className="w-4 h-4 text-yellow-500"/>}</span><span>Company Logo</span></div>
+                  <div className="flex items-center gap-2"><span>{formData.name ? <CheckCircle className="w-4 h-4 text-green-500"/> : <AlertCircle className="w-4 h-4 text-yellow-500"/>}</span><span>Company Name</span></div>
+                  <div className="flex items-center gap-2"><span>{formData.description ? <CheckCircle className="w-4 h-4 text-green-500"/> : <AlertCircle className="w-4 h-4 text-yellow-500"/>}</span><span>Description</span></div>
+                  <div className="flex items-center gap-2"><span>{formData.industry ? <CheckCircle className="w-4 h-4 text-green-500"/> : <AlertCircle className="w-4 h-4 text-yellow-500"/>}</span><span>Industry</span></div>
+                  <div className="flex items-center gap-2"><span>{formData.size ? <CheckCircle className="w-4 h-4 text-green-500"/> : <AlertCircle className="w-4 h-4 text-yellow-500"/>}</span><span>Company Size</span></div>
+                  <div className="flex items-center gap-2"><span>{formData.location ? <CheckCircle className="w-4 h-4 text-green-500"/> : <AlertCircle className="w-4 h-4 text-yellow-500"/>}</span><span>Location</span></div>
+                  <div className="flex items-center gap-2"><span>{formData.website ? <CheckCircle className="w-4 h-4 text-green-500"/> : <AlertCircle className="w-4 h-4 text-yellow-500"/>}</span><span>Website</span></div>
                 </div>
               </CardContent>
             </Card>
@@ -163,27 +167,27 @@ export default function CompanyProfile() {
               <CardContent className="space-y-6">
                 <div className="flex flex-col md:flex-row gap-6">
                   <div className="flex-shrink-0">
-                    <Label className="text-sm mb-2 block">Company Logo</Label>
+                    <Label className="text-sm mb-1.5 block">Company Logo</Label>
                     <ImageUpload value={formData.logoUrl || undefined} onChange={(v)=>handleInputChange('logoUrl', v)} onRemove={()=>handleInputChange('logoUrl', null)} type="company" size="lg" />
                   </div>
                   <div className="flex-1 space-y-4">
                     <div className="grid md:grid-cols-2 gap-4">
                       <div>
-                        <Label htmlFor="companyName">Company Name</Label>
-                        <Input id="companyName" value={formData.name || ''} onChange={(e)=>handleInputChange('name', e.target.value)} className="input-modern" />
+                        <Label htmlFor="companyName" className="mb-1.5 block">Company Name</Label>
+                        <Input id="companyName" value={formData.name || ''} onChange={(e)=>handleInputChange('name', e.target.value)} className="input-modern border-2 border-black dark:border-white" />
                       </div>
                     </div>
 
                     <div>
-                      <Label htmlFor="description">Company Description</Label>
-                      <Textarea id="description" value={formData.description || ''} onChange={(e)=>handleInputChange('description', e.target.value)} className="input-modern min-h-[100px]" />
+                      <Label htmlFor="description" className="mb-1.5 block">Company Description</Label>
+                      <Textarea id="description" value={formData.description || ''} onChange={(e)=>handleInputChange('description', e.target.value)} className="input-modern border-2 border-black dark:border-white min-h-[100px]" />
                     </div>
 
                     <div className="grid md:grid-cols-3 gap-4">
                       <div>
-                        <Label>Industry</Label>
+                        <Label className="mb-1.5 block">Industry</Label>
                         <Select value={formData.industry || ''} onValueChange={(v)=>handleInputChange('industry', v)}>
-                          <SelectTrigger className="input-modern"><SelectValue placeholder="Select industry"/></SelectTrigger>
+                          <SelectTrigger className="input-modern border-2 border-black dark:border-white"><SelectValue placeholder="Select industry"/></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="technology">Technology</SelectItem>
                             <SelectItem value="finance">Finance</SelectItem>
@@ -194,9 +198,9 @@ export default function CompanyProfile() {
                         </Select>
                       </div>
                       <div>
-                        <Label>Company Size</Label>
+                        <Label className="mb-1.5 block">Company Size</Label>
                         <Select value={formData.size || ''} onValueChange={(v)=>handleInputChange('size', v)}>
-                          <SelectTrigger className="input-modern"><SelectValue placeholder="Select size"/></SelectTrigger>
+                          <SelectTrigger className="input-modern border-2 border-black dark:border-white"><SelectValue placeholder="Select size"/></SelectTrigger>
                           <SelectContent>
                             {Object.values(CompanySize).map((size) => (
                               <SelectItem key={size} value={size}>
@@ -210,12 +214,12 @@ export default function CompanyProfile() {
 
                     <div className="grid md:grid-cols-2 gap-4">
                       <div>
-                        <Label>Website</Label>
-                        <Input value={formData.website || ''} onChange={(e)=>handleInputChange('website', e.target.value)} className="input-modern" />
+                        <Label className="mb-1.5 block">Website</Label>
+                        <Input value={formData.website || ''} onChange={(e)=>handleInputChange('website', e.target.value)} className="input-modern border-2 border-black dark:border-white" />
                       </div>
                       <div>
-                        <Label htmlFor="location">Location</Label>
-                        <Input id="location" value={formData.location || ''} onChange={(e) => handleInputChange('location', e.target.value)} className="input-modern" placeholder="e.g. San Francisco, CA" />
+                        <Label htmlFor="location" className="mb-1.5 block">Location</Label>
+                        <Input id="location" value={formData.location || ''} onChange={(e) => handleInputChange('location', e.target.value)} className="input-modern border-2 border-black dark:border-white" placeholder="e.g. San Francisco, CA" />
                       </div>
                     </div>
                   </div>

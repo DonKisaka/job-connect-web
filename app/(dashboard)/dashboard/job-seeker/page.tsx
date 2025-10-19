@@ -3,7 +3,7 @@
 import { useSession } from "next-auth/react"
 import type { Job, JobSeeker, Skill, Company, Application } from "@prisma/client"
 import { useRouter } from "next/navigation"
-import { useEffect, useState, useTransition } from "react"
+import { useEffect, useState, useTransition, MouseEvent } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
 import { User } from "@prisma/client"
+import { useDashboard } from "@/context/DashboardContext"
 
 type JobWithCompany = Job & {
   company: Pick<Company, 'name' | 'logoUrl'>;
@@ -86,6 +87,14 @@ export default function JobSeekerDashboard() {
   const [activities, setActivities] = useState<Activity[]>([])
   const [loading, setLoading] = useState(true)
   const [isPending, startTransition] = useTransition();
+  const { setTargetApplicationTab } = useDashboard();
+
+  useEffect(() => {
+    // This effect is not directly related to the fix but is good practice.
+    // It ensures that if the user navigates away and back, the tab state is clean.
+    // The primary fix is in handleCardClick and the new useEffect below.
+    setTargetApplicationTab(null);
+  }, []);
 
   useEffect(() => {
     if (status === "loading") return
@@ -157,6 +166,12 @@ export default function JobSeekerDashboard() {
     // We need to use a function form of setSearchQuery in handleSearch if we call it immediately
     // So, we'll just trigger it in an effect or let the user click the button.
     // For a better UX, let's trigger it directly.
+  };
+
+  const handleCardClick = (tab: string) => {
+    setTargetApplicationTab(tab);
+    // We will navigate in a useEffect to ensure state is set before navigation
+    startTransition(() => router.push('/dashboard/job-seeker/applications'));
   };
 
   if (status === "loading" || loading) {
@@ -300,44 +315,59 @@ export default function JobSeekerDashboard() {
                     </AvatarFallback>
                   </Avatar>
                   <h3 className="font-semibold text-lg text-foreground">{session?.user?.name}</h3>
-                  <p className="text-muted-foreground">{profile?.title || "Add your title"}</p>
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center text-sm text-muted-foreground">
-                    <MapPin className="w-4 h-4 mr-2" />
-                    {profile?.location || "Add location"}
-                  </div>
-                  <div className="flex items-center text-sm text-muted-foreground">
-                    <DollarSign className="w-4 h-4 mr-2" />
-                    {profile?.salaryMin && profile?.salaryMax
-                      ? `Kshs ${profile.salaryMin}k - ${profile.salaryMax}k`
-                      : "Add salary range"
-                    }
-                  </div>
-                  <div className="flex items-center text-sm text-muted-foreground">
-                    <Clock className="w-4 h-4 mr-2" />
-                    {profile?.availability === "OPEN" && "Open to opportunities"}
-                    {profile?.availability === "ACTIVELY_SEARCHING" && "Actively searching"}
-                    {profile?.availability === "NOT_LOOKING" && "Not looking"}
+                  <div className="flex items-center justify-center text-sm text-muted-foreground">
+                    <Briefcase className="w-4 h-4 mr-1.5" />
+                    <span>{profile?.title || "Add your title"}</span>
                   </div>
                 </div>
 
-                <div className="pt-4 border-t">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium">Profile Visibility</span>
-                    {profile?.profileVisibility === "PRIVATE" ? (
-                      <EyeOff className="w-4 h-4 text-slate-400" />
-                    ) : (
-                      <Eye className="w-4 h-4 text-green-600" />
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {profile?.profileVisibility === "PRIVATE"
-                      ? "Your profile is hidden from public search"
-                      : "Your profile is visible to companies"
+                <div className="flex flex-wrap justify-center gap-2 pt-2">
+                  {profile?.location ? (
+                    <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                      <MapPin className="w-3 h-3 mr-1.5" />
+                      {profile.location}
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="font-normal text-xs border-dashed">Add location</Badge>
+                  )}
+                  {profile?.salaryMin && profile?.salaryMax ? (
+                    <Badge variant="outline" className="font-normal text-xs border-green-200 dark:border-green-700 bg-green-50 dark:bg-green-900/50 text-green-800 dark:text-green-200">
+                      <DollarSign className="w-3 h-3 mr-1.5" />
+                      {`Kshs ${profile.salaryMin}k - ${profile.salaryMax}k`}
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline" className="font-normal text-xs border-dashed">Add salary range</Badge>
+                  )}
+                  {profile?.availability && (
+                    <Badge variant="outline" className={`font-normal text-xs 
+                      ${profile.availability === 'ACTIVELY_SEARCHING' && 'border-sky-200 dark:border-sky-700 bg-sky-50 dark:bg-sky-900/50 text-sky-800 dark:text-sky-200'}
+                      ${profile.availability === 'OPEN' && 'border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200'}
+                      ${profile.availability === 'NOT_LOOKING' && 'border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200'}
+                    `}>
+                      <Clock className="w-3 h-3 mr-1.5" />
+                      {profile.availability === "OPEN" && "Open to opportunities"}
+                      {profile.availability === "ACTIVELY_SEARCHING" && "Actively searching"}
+                      {profile.availability === "NOT_LOOKING" && "Not looking"}
+                    </Badge>
+                  )}
+                </div>
+
+
+                <div className="pt-4 mt-4 border-t">
+                  <div className={`p-3 rounded-lg flex items-start gap-3 ${
+                    profile?.profileVisibility === 'PUBLIC' 
+                      ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800/30' 
+                      : 'bg-slate-100 dark:bg-slate-800/30 border border-slate-200 dark:border-slate-700/50'
+                  }`}>
+                    {profile?.profileVisibility === 'PUBLIC' 
+                      ? <Eye className="w-5 h-5 text-green-600 dark:text-green-400 mt-0.5 flex-shrink-0" />
+                      : <EyeOff className="w-5 h-5 text-slate-500 dark:text-slate-400 mt-0.5 flex-shrink-0" />
                     }
-                  </p>
+                    <div>
+                      <p className="font-semibold text-sm text-foreground">Profile is {profile?.profileVisibility === 'PUBLIC' ? 'Public' : 'Private'}</p>
+                      <p className="text-xs text-muted-foreground">{profile?.profileVisibility === 'PUBLIC' ? 'Visible to companies in search results.' : 'Hidden from public search results.'}</p>
+                    </div>
+                  </div>
                 </div>
 
                 <Link href="/dashboard/job-seeker/profile">
@@ -347,7 +377,7 @@ export default function JobSeekerDashboard() {
                       Complete Profile
                     </Button>
                   ) : (
-                    <Button variant="outline" className="w-full mt-3 mb-2">
+                    <Button variant="outline" className="w-full mt-3 mb-2 border-primary text-primary hover:bg-primary hover:text-primary-foreground dark:border-blue-500 dark:text-blue-400 dark:hover:bg-blue-500 dark:hover:text-white transition-colors duration-200">
                       <Pencil className="w-4 h-4 mr-2" />
                       Edit Profile
                     </Button>
@@ -361,17 +391,17 @@ export default function JobSeekerDashboard() {
           {/* Main Content */}
           <div className="lg:col-span-2 space-y-8">
             {/* Analytics Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <Link href="/dashboard/job-seeker/invitations" className="flex">
-                <Card className="modern-card bg-blue-50/50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4" >
+              <div className="flex cursor-pointer" onClick={() => handleCardClick('INVITATIONS')}>
+                <Card className="modern-card bg-blue-50/50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full" >
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium text-blue-800 dark:text-blue-200">Job Invitations</CardTitle>
                     <MailPlus className="h-4 w-4 text-blue-600 dark:text-blue-400" />
                   </CardHeader>
                   <CardContent><div className="text-2xl font-bold text-blue-900 dark:text-blue-100">{stats.invitations || 0}</div></CardContent>
                 </Card>
-              </Link>
-              <Link href="/dashboard/job-seeker/applications" className="flex">
+              </div>
+              <div className="flex cursor-pointer" onClick={() => handleCardClick('ACTIVE')}>
                 <Card className="modern-card bg-purple-50/50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full">
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium text-purple-800 dark:text-purple-200">Applications</CardTitle>
@@ -379,8 +409,8 @@ export default function JobSeekerDashboard() {
                   </CardHeader>
                   <CardContent><div className="text-2xl font-bold text-purple-900 dark:text-purple-100">{stats.applications || 0}</div></CardContent>
                 </Card>
-              </Link>
-              <Link href="/dashboard/job-seeker/interviews" className="flex">
+              </div>
+              <div className="flex cursor-pointer" onClick={() => handleCardClick('INTERVIEW')}>
                 <Card className="modern-card bg-orange-50/50 dark:bg-orange-900/20 border-orange-200 dark:border-orange-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full">
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium text-orange-800 dark:text-orange-200">Interviews</CardTitle>
@@ -388,7 +418,7 @@ export default function JobSeekerDashboard() {
                   </CardHeader>
                   <CardContent><div className="text-2xl font-bold text-orange-900 dark:text-orange-100">{stats.interviewRequests || 0}</div></CardContent>
                 </Card>
-              </Link>
+              </div>
               <Link href="/dashboard/job-seeker/messages" className="flex">
                 <Card className="modern-card bg-green-50/50 dark:bg-green-900/20 border-green-200 dark:border-green-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full">
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

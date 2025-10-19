@@ -24,12 +24,14 @@ import {
   Eye,
   Pencil,
   CheckCircle,
+  Link as LinkIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 import { CandidateProfileDialog } from "@/components/ui/candidate-profile-dialog"
 import Link from "next/link"
 import { SkeletonList } from "@/components/ui/skeleton"
 import { useConversation } from "@/context/ConversationContext"
+import { useDashboard } from "@/context/DashboardContext"
 
 type ApplicationWithRelations = Application & {
   job: Pick<Job, 'title' | 'location' | 'salaryMin' | 'salaryMax' | 'employmentType' | 'applicationDeadline' | 'status'>;
@@ -68,6 +70,7 @@ export default function CompanyDashboard() {
   const [scheduledApplicationIds, setScheduledApplicationIds] = useState<Set<string>>(new Set());
   const [scheduledInterviewsCount, setScheduledInterviewsCount] = useState(0);
   const { setNewConversationInfo } = useConversation();
+  const { setTargetCompanyJobsTab } = useDashboard();
   useEffect(() => {
     if (status === "loading") return
     
@@ -162,6 +165,11 @@ export default function CompanyDashboard() {
     router.push('/dashboard/company/messages');
   };
 
+  const handleCardClick = (tab: string) => {
+    setTargetCompanyJobsTab(tab);
+    router.push('/dashboard/company/jobs');
+  };
+
   const activeRecentApplications = useMemo(() => {
     return recentApplications.filter(app => app.job.status === 'ACTIVE');
   }, [recentApplications]);
@@ -238,23 +246,32 @@ export default function CompanyDashboard() {
                       <Building className="w-10 h-10 text-primary" />
                     </AvatarFallback>
                   </Avatar>
-                  <h3 className="font-semibold text-lg text-foreground">{profile?.name || session?.user?.name}</h3>
-                  <p className="text-muted-foreground">{profile?.industry || "Add industry"}</p>
+                  <h3 className="font-semibold text-lg text-foreground pt-2">{profile?.name || session?.user?.name}</h3>
                 </div>
 
-                <div className="space-y-3">
-                  <div className="flex items-center text-sm text-muted-foreground">
-                    <Users className="w-4 h-4 mr-2" />
-                    {profile?.size || "Add company size"}
-                  </div>
-                  <div className="flex items-center text-sm text-muted-foreground">
-                    <MapPin className="w-4 h-4 mr-2" />
-                    {profile?.location || "Add company location"}
-                  </div>
-                  <div className="flex items-center text-sm text-muted-foreground">
-                    <Building className="w-4 h-4 mr-2" />
-                    {profile?.website || "Add website"}
-                  </div>
+                <div className="flex flex-wrap justify-center gap-2 pt-2">
+                  {profile?.industry ? (
+                    <Badge variant="outline" className="font-normal text-xs border-purple-200 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/50 text-purple-800 dark:text-purple-200">
+                      <Briefcase className="w-3 h-3 mr-1.5" />{profile.industry}
+                    </Badge>
+                  ) : <Badge variant="outline" className="font-normal text-xs border-dashed">Add industry</Badge>}
+                  {profile?.size ? (
+                    <Badge variant="outline" className="font-normal text-xs border-green-200 dark:border-green-700 bg-green-50 dark:bg-green-900/50 text-green-800 dark:text-green-200">
+                      <Users className="w-3 h-3 mr-1.5" />{profile.size}
+                    </Badge>
+                  ) : <Badge variant="outline" className="font-normal text-xs border-dashed">Add company size</Badge>}
+                  {profile?.location ? (
+                    <Badge variant="outline" className="font-normal text-xs border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200">
+                      <MapPin className="w-3 h-3 mr-1.5" />{profile.location}
+                    </Badge>
+                  ) : <Badge variant="outline" className="font-normal text-xs border-dashed">Add location</Badge>}
+                  {profile?.website && (
+                    <a href={profile.website} target="_blank" rel="noopener noreferrer" className="inline-flex">
+                      <Badge variant="outline" className="font-normal text-xs border-orange-200 dark:border-orange-700 bg-orange-50 dark:bg-orange-900/50 text-orange-800 dark:text-orange-200 hover:bg-orange-100 dark:hover:bg-orange-900">
+                        <LinkIcon className="w-3 h-3 mr-1.5" />{profile.website.replace(/^https?:\/\//, '')}
+                      </Badge>
+                    </a>
+                  )}
                 </div>
 
                 <Link href="/dashboard/company/profile">
@@ -264,7 +281,7 @@ export default function CompanyDashboard() {
                       Complete Profile
                     </Button>
                   ) : (
-                    <Button variant="outline" className="w-full mt-3 mb-2">
+                    <Button variant="outline" className="w-full mt-3 mb-2 border-primary text-primary hover:bg-primary hover:text-primary-foreground dark:border-blue-500 dark:text-blue-400 dark:hover:bg-blue-500 dark:hover:text-white transition-colors duration-200">
                       <Pencil className="w-4 h-4 mr-2" />
                       Edit Profile
                     </Button>
@@ -280,7 +297,7 @@ export default function CompanyDashboard() {
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
                 <Link href="/dashboard/company/jobs/new"><Button className="w-full btn-gradient"><Plus className="w-4 h-4 mr-2" />Post a New Job</Button></Link>
-                <Link href="/dashboard/company/jobs"><Button variant="outline" className="w-full"><Briefcase className="w-4 h-4 mr-2" />View Job Postings</Button></Link>
+                <Link href="/dashboard/company/jobs"><Button variant="outline" className="w-full border-primary text-primary hover:bg-primary hover:text-primary-foreground dark:border-blue-500 dark:text-blue-400 dark:hover:bg-blue-500 dark:hover:text-white transition-colors duration-200"><Briefcase className="w-4 h-4 mr-2" />View Job Postings</Button></Link>
               </CardContent>
             </Card>
           </div>
@@ -316,13 +333,15 @@ export default function CompanyDashboard() {
                   <CardContent><div className="text-2xl font-bold text-orange-900 dark:text-orange-100">{scheduledInterviewsCount}</div></CardContent>
                 </Card>
               </Link>
-              <Card className="modern-card bg-green-50/50 dark:bg-green-900/20 border-green-200 dark:border-green-800/30">
-                <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                  <CardTitle className="text-sm font-medium text-green-800 dark:text-green-200">Positions Closed</CardTitle>
-                  <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />
-                </CardHeader>
-                <CardContent><div className="text-2xl font-bold text-green-900 dark:text-green-100">{positionsClosedCount}</div></CardContent>
-              </Card>
+              <div className="flex cursor-pointer" onClick={() => handleCardClick('closed')}>
+                <Card className="modern-card bg-green-50/50 dark:bg-green-900/20 border-green-200 dark:border-green-800/30 hover:shadow-lg hover:-translate-y-1 transition-all w-full">
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                    <CardTitle className="text-sm font-medium text-green-800 dark:text-green-200">Positions Closed</CardTitle>
+                    <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />
+                  </CardHeader>
+                  <CardContent><div className="text-2xl font-bold text-green-900 dark:text-green-100">{positionsClosedCount}</div></CardContent>
+                </Card>
+              </div>
             </div>
 
             {/* Recent Activity / Candidates */}
@@ -342,17 +361,18 @@ export default function CompanyDashboard() {
                             <AvatarFallback>{app.jobSeeker.user.name?.charAt(0)}</AvatarFallback>
                           </Avatar>
                           <p className="font-semibold text-foreground">{app.jobSeeker.user.name}</p>
-                          <p className="text-xs text-muted-foreground mb-2 line-clamp-1">Applied for: {app.job.title}</p>
-                          <div className="text-xs text-muted-foreground space-y-1 mb-3">
-                            <div className="flex items-center justify-center gap-1.5">
-                              <Calendar className="w-3 h-3" />
-                              <span>Applied: {new Date(app.createdAt).toLocaleDateString()}</span>
-                            </div>
+                          <div className="w-full p-2 mt-1 mb-2 text-left bg-accent/30 dark:bg-accent/10 rounded-md border border-border/30">
+                            <p className="text-xs text-muted-foreground flex items-center gap-1.5"><Briefcase className="w-3 h-3"/>Applied for</p>
+                            <p className="font-semibold text-sm text-foreground truncate">{app.job.title}</p>
+                          </div>
+                          <div className="flex flex-wrap justify-center gap-2 mb-3">
+                            <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                              <Calendar className="w-3 h-3 mr-1.5" />Applied: {new Date(app.createdAt).toLocaleDateString()}
+                            </Badge>
                             {app.job?.applicationDeadline && (
-                              <div className="flex items-center justify-center gap-1.5">
-                                <Clock className="w-3 h-3" />
-                                <span>Deadline: {new Date(app.job.applicationDeadline).toLocaleDateString()}</span>
-                              </div>
+                              <Badge variant="outline" className="font-normal text-xs border-orange-200 dark:border-orange-700 bg-orange-50 dark:bg-orange-900/50 text-orange-800 dark:text-orange-200">
+                                <Clock className="w-3 h-3 mr-1.5" />Deadline: {new Date(app.job.applicationDeadline).toLocaleDateString()}
+                              </Badge>
                             )}
                           </div>
                           <div className="flex flex-wrap gap-1 justify-center mt-2 mb-4">
@@ -362,7 +382,7 @@ export default function CompanyDashboard() {
                             {app.jobSeeker.skills.length > 3 && <Badge variant="outline" className="text-xs">+{app.jobSeeker.skills.length - 3}</Badge>}
                           </div>
                           <div className="flex flex-wrap sm:flex-nowrap gap-2 w-full mt-auto pt-4 border-t">
-                            <Button variant="outline" size="sm" className="flex-1" onClick={() => setViewingCandidate(app)}>
+                            <Button variant="outline" size="sm" className="flex-1 border-primary text-primary hover:bg-primary hover:text-primary-foreground dark:border-blue-500 dark:text-blue-400 dark:hover:bg-blue-500 dark:hover:text-white transition-colors duration-200" onClick={() => setViewingCandidate(app)}>
                               <Eye className="w-3 h-3 mr-1.5" /> View Profile
                             </Button>
                             {scheduledApplicationIds.has(app.id) ? (

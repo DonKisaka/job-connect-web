@@ -27,6 +27,7 @@ import {
   Briefcase,
   Mail,
 } from "lucide-react"
+import { useDashboard } from "@/context/DashboardContext"
 
 type JobWithCompanyAndSkills = {
   id: string
@@ -69,6 +70,7 @@ type JobWithCompany = JobWithCompanyAndSkills & { company: NonNullable<JobWithCo
 export default function JobSeekerApplications() {
   const { data: session, status } = useSession()
   const router = useRouter()
+  const { targetApplicationTab, setTargetApplicationTab } = useDashboard();
   const [applications, setApplications] = useState<Application[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -79,6 +81,16 @@ export default function JobSeekerApplications() {
   const [selectedInterview, setSelectedInterview] = useState<InterviewDetails | null>(null)
   const [invitations, setInvitations] = useState<JobInvitationWithJob[]>([])
 
+  const [activeTab, setActiveTab] = useState(targetApplicationTab || 'ACTIVE');
+
+  useEffect(() => {
+    if (targetApplicationTab) {
+      setActiveTab(targetApplicationTab);
+      // Reset the context state so it doesn't persist
+      setTargetApplicationTab(null);
+    }
+  }, [targetApplicationTab, setTargetApplicationTab]);
+  
   useEffect(() => {
     if (status === "loading") return
     if (!session) { router.push('/auth/signin'); return }
@@ -143,6 +155,7 @@ export default function JobSeekerApplications() {
 
     const buckets = {
       ACTIVE: applications.filter(a => ["PENDING", "REVIEWING", "INTERVIEW", "OFFER"].includes(a.status) && !isExpired(a)),
+      EXPIRED: sortByExpiredFirst(applications.filter(a => ["PENDING", "REVIEWING", "INTERVIEW", "OFFER"].includes(a.status) && isExpired(a))),
       INTERVIEW: sortByExpiredFirst(applications.filter(a => a.status === "INTERVIEW")),
       // Combine job offers and pending invitations for the "Offer" tab
       OFFER: sortByExpiredFirst(applications.filter(a => a.status === "OFFER")),
@@ -243,20 +256,21 @@ export default function JobSeekerApplications() {
         </div>
 
         {/* Tabs */}
-        <Tabs defaultValue="ACTIVE" className="space-y-6">
-          <div className="flex justify-center">
-            <TabsList className="modern-card p-1 w-full sm:w-auto bg-background/80 border border-border/60 shadow-sm">
-                            <TabsTrigger value="ACTIVE" className="px-4 border border-transparent hover:border-border data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/30">Active ({statusBuckets.ACTIVE.length})</TabsTrigger>
-              <TabsTrigger value="INVITATIONS" className="px-4 border border-transparent hover:border-border data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/30">Invitations ({statusBuckets.INVITATIONS.length})</TabsTrigger>
-              <TabsTrigger value="INTERVIEW" className="px-4 border border-transparent hover:border-border data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/30">Interview ({statusBuckets.INTERVIEW.length})</TabsTrigger>
-              <TabsTrigger value="OFFER" className="px-4 border border-transparent hover:border-border data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/30">Offer ({statusBuckets.OFFER.length})</TabsTrigger>
-              <TabsTrigger value="ACCEPTED" className="px-4 border border-transparent hover:border-border data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/30">Accepted ({statusBuckets.ACCEPTED.length})</TabsTrigger>
-              <TabsTrigger value="REJECTED" className="px-4 border border-transparent hover:border-border data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:border-primary/30">Rejected ({statusBuckets.REJECTED.length})</TabsTrigger>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+          <div className="flex justify-center overflow-x-auto">
+            <TabsList className="grid w-full grid-cols-3 sm:w-auto sm:grid-flow-col">
+              <TabsTrigger value="ACTIVE" className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">Active ({statusBuckets.ACTIVE.length})</TabsTrigger>
+              <TabsTrigger value="INVITATIONS" className="data-[state=active]:bg-indigo-500 data-[state=active]:text-indigo-50">Invitations ({statusBuckets.INVITATIONS.length})</TabsTrigger>
+              <TabsTrigger value="INTERVIEW" className="data-[state=active]:bg-blue-500 data-[state=active]:text-blue-50">Interview ({statusBuckets.INTERVIEW.length})</TabsTrigger>
+              <TabsTrigger value="OFFER" className="data-[state=active]:bg-purple-500 data-[state=active]:text-purple-50">Offer ({statusBuckets.OFFER.length})</TabsTrigger>
+              <TabsTrigger value="ACCEPTED" className="data-[state=active]:bg-green-600 data-[state=active]:text-green-50">Accepted ({statusBuckets.ACCEPTED.length})</TabsTrigger>
+              <TabsTrigger value="REJECTED" className="data-[state=active]:bg-red-600 data-[state=active]:text-red-50">Rejected ({statusBuckets.REJECTED.length})</TabsTrigger>
+              <TabsTrigger value="EXPIRED" className="data-[state=active]:bg-slate-600 data-[state=active]:text-slate-50">Expired ({statusBuckets.EXPIRED.length})</TabsTrigger>
             </TabsList>
           </div>
 
           {/* Content renderer */}
-          {(["ACTIVE", "INVITATIONS", "INTERVIEW", "OFFER", "ACCEPTED", "REJECTED"] as const).map((tab) => {
+          {(["ACTIVE", "INVITATIONS", "INTERVIEW", "OFFER", "ACCEPTED", "REJECTED", "EXPIRED"] as const).map((tab) => {
             const list: (Application | JobInvitationWithJob)[] = statusBuckets[tab]
             return (
               <TabsContent key={tab} value={tab} className="space-y-6">
@@ -387,7 +401,7 @@ export default function JobSeekerApplications() {
                                     <Calendar className="w-4 h-4 mr-2"/>Interview
                                   </Button>
                                 </div>
-                              )}
+                              )}                              
                               {tab !== 'INTERVIEW' && tab !== 'ACCEPTED' && tab !== 'REJECTED' && tab !== 'OFFER' && tab !== 'INVITATIONS' && (
                                 <Button size="sm" className="btn-gradient" onClick={() => openJobDialog(app)}>
                                   <Eye className="w-4 h-4 mr-2" />View Job
@@ -408,6 +422,12 @@ export default function JobSeekerApplications() {
                           <Mail className="w-12 h-12 text-slate-400 mx-auto mb-4" />
                           <h3 className="text-lg font-medium text-foreground mb-2">No pending invitations</h3>
                           <p className="text-muted-foreground">Invitations from companies to apply for jobs will appear here.</p>
+                        </>
+                      ) : tab === 'EXPIRED' ? (
+                        <>
+                          <Clock className="w-12 h-12 text-slate-400 mx-auto mb-4" />
+                          <h3 className="text-lg font-medium text-foreground mb-2">No expired applications</h3>
+                          <p className="text-muted-foreground">Applications for jobs whose deadlines have passed will appear here.</p>
                         </>
                       ) : (
                         <>

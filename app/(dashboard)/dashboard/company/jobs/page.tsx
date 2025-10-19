@@ -39,6 +39,7 @@ import {
   Briefcase,
   Calendar,
 } from "lucide-react"
+import { useDashboard } from "@/context/DashboardContext"
 
 type JobWithRelations = Job & {
   skills: (JobSkill & { skill: Skill })[];
@@ -68,6 +69,16 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [isScheduling, setIsScheduling] = useState(false);
   const [schedulingFor, setSchedulingFor] = useState<ApplicationWithRelations | null>(null);
+  const { targetCompanyJobsTab, setTargetCompanyJobsTab } = useDashboard();
+
+  const [activeTab, setActiveTab] = useState(targetCompanyJobsTab || 'active');
+
+  useEffect(() => {
+    if (targetCompanyJobsTab) {
+      setActiveTab(targetCompanyJobsTab);
+      setTargetCompanyJobsTab(null);
+    }
+  }, [targetCompanyJobsTab, setTargetCompanyJobsTab]);
 
   useEffect(() => {
     setIsLoading(true)
@@ -244,7 +255,7 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
           </Link>
         </div>
 
-        <Tabs defaultValue="active" className="space-y-6">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
           <TabsList className="modern-card p-1">
             <TabsTrigger value="active">Active ({activeJobs.length})</TabsTrigger>
             <TabsTrigger value="drafts">Drafts ({draftJobs.length})</TabsTrigger>
