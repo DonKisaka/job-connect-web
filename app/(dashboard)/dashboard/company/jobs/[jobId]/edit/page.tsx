@@ -25,6 +25,7 @@ import {
   Users,
   Briefcase,
   FileText,
+  Calendar,
   Sparkles
 } from "lucide-react"
 import Link from "next/link"
@@ -67,6 +68,7 @@ export default function EditJobPosting() {
     requirements: "",
     benefits: "",
     applicationDeadline: "",
+    createdAt: "",
   })
 
   useEffect(() => {
@@ -102,15 +104,14 @@ export default function EditJobPosting() {
           experienceLevel: job.experienceLevel || "",
           salaryMin: job.salaryMin?.toString() || "",
           salaryMax: job.salaryMax?.toString() || "",
-          applicationDeadline: "", // This field is not in the schema
+          applicationDeadline: job.applicationDeadline ? new Date(job.applicationDeadline).toISOString().split('T')[0] : "",
           description: job.description || "",
           requirements: job.requirements || "",
           benefits: job.benefits || "",
+          createdAt: job.createdAt ? new Date(job.createdAt).toISOString() : "",
         });
 
-        // Note: The `JobSkill` model doesn't have a `level`. We'll default it.
-        // This is a limitation of the current schema design.
-        setSkills(job.skills.map(s => ({ name: s.skill.name, level: "INTERMEDIATE" })));
+        setSkills(job.skills.map(s => ({ name: s.skill.name, level: s.level })));
 
       } catch (error) {
         toast.error("An error occurred while fetching job data.");
@@ -151,7 +152,7 @@ export default function EditJobPosting() {
       const jobData = {
         ...formData,
         skills,
-        status: publish ? "active" : "draft",
+        status: publish ? "ACTIVE" : "DRAFT",
       }
 
       const response = await fetch(`/api/jobs/company/${jobId}`, {
@@ -194,7 +195,7 @@ export default function EditJobPosting() {
       <div className="container mx-auto px-4 py-8">
         {/* Header */}
         <motion.div 
-          className="mb-8 flex items-center justify-between"
+          className="mb-8 flex items-start justify-between"
           initial={{ opacity: 0, y: -20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
@@ -212,30 +213,6 @@ export default function EditJobPosting() {
               </h1>
               <p className="text-muted-foreground">Update the details for this job posting</p>
             </div>
-          </div>
-          
-          <div className="flex items-center space-x-3">
-            <Button 
-              variant="outline" 
-              onClick={() => handleSubmit(false)}
-              disabled={isLoading}
-              className="glass border-border/50 hover:bg-accent/50"
-            >
-              <Save className="w-4 h-4 mr-2" />
-              Save Draft
-            </Button>
-            <Button 
-              onClick={() => handleSubmit(true)}
-              disabled={isLoading}
-              className="bg-gradient-to-r from-primary to-primary/90 hover:from-primary/90 hover:to-primary shadow-lg"
-            >
-              {isLoading ? (
-                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
-              ) : (
-                <Sparkles className="w-4 h-4 mr-2" />
-              )}
-              Update & Publish
-            </Button>
           </div>
         </motion.div>
 
@@ -261,19 +238,19 @@ export default function EditJobPosting() {
               <CardContent className="space-y-4">
                 <div className="grid md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="title">Job Title *</Label>
+                    <Label htmlFor="title" className="mb-1.5 block">Job Title *</Label>
                     <Input
                       id="title"
                       placeholder="e.g. Senior Frontend Developer"
                       value={formData.title}
                       onChange={(e) => handleInputChange("title", e.target.value)}
-                      className="input-modern"
+                      className="input-modern border-2 border-black dark:border-white"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="department">Department</Label>
+                    <Label htmlFor="department" className="mb-1.5 block">Department</Label>
                     <Select value={formData.department} onValueChange={(value) => handleInputChange("department", value)}>
-                      <SelectTrigger className="input-modern">
+                      <SelectTrigger className="input-modern border-2 border-black dark:border-white">
                         <SelectValue placeholder="Select department" />
                       </SelectTrigger>
                       <SelectContent className="glass-strong">
@@ -292,19 +269,19 @@ export default function EditJobPosting() {
 
                 <div className="grid md:grid-cols-3 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="location">Location *</Label>
+                    <Label htmlFor="location" className="mb-1.5 block">Location *</Label>
                     <Input
                       id="location"
                       placeholder="e.g. San Francisco, CA"
                       value={formData.location}
                       onChange={(e) => handleInputChange("location", e.target.value)}
-                      className="input-modern"
+                      className="input-modern border-2 border-black dark:border-white"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="workType">Work Type</Label>
+                    <Label htmlFor="workType" className="mb-1.5 block">Work Type</Label>
                     <Select value={formData.remoteType} onValueChange={(value) => handleInputChange("remoteType", value)}>
-                      <SelectTrigger className="input-modern">
+                      <SelectTrigger className="input-modern border-2 border-black dark:border-white">
                         <SelectValue placeholder="Select work type" />
                       </SelectTrigger>
                       <SelectContent className="glass-strong">
@@ -315,9 +292,9 @@ export default function EditJobPosting() {
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="employmentType">Employment Type</Label>
+                    <Label htmlFor="employmentType" className="mb-1.5 block">Employment Type</Label>
                     <Select value={formData.employmentType} onValueChange={(value) => handleInputChange("employmentType", value)}>
-                      <SelectTrigger className="input-modern">
+                      <SelectTrigger className="input-modern border-2 border-black dark:border-white">
                         <SelectValue placeholder="Select type" />
                       </SelectTrigger>
                       <SelectContent>
@@ -332,9 +309,9 @@ export default function EditJobPosting() {
 
                 <div className="grid md:grid-cols-3 gap-4">
                   <div className="space-y-2">
-                    <Label htmlFor="experienceLevel">Experience Level</Label>
+                    <Label htmlFor="experienceLevel" className="mb-1.5 block">Experience Level</Label>
                     <Select value={formData.experienceLevel} onValueChange={(value) => handleInputChange("experienceLevel", value)}>
-                      <SelectTrigger className="input-modern">
+                      <SelectTrigger className="input-modern border-2 border-black dark:border-white">
                         <SelectValue placeholder="Select level" />
                       </SelectTrigger>
                       <SelectContent>
@@ -348,37 +325,37 @@ export default function EditJobPosting() {
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="salaryMin">Min Salary ($)</Label>
+                    <Label htmlFor="salaryMin" className="mb-1.5 block">Min Salary ($)</Label>
                     <Input
                       id="salaryMin"
                       type="number"
                       placeholder="80000"
                       value={formData.salaryMin}
                       onChange={(e) => handleInputChange("salaryMin", e.target.value)}
-                      className="input-modern"
+                      className="input-modern border-2 border-black dark:border-white"
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="salaryMax">Max Salary ($)</Label>
+                    <Label htmlFor="salaryMax" className="mb-1.5 block">Max Salary ($)</Label>
                     <Input
                       id="salaryMax"
                       type="number"
                       placeholder="120000"
                       value={formData.salaryMax}
                       onChange={(e) => handleInputChange("salaryMax", e.target.value)}
-                      className="input-modern"
+                      className="input-modern border-2 border-black dark:border-white"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="applicationDeadline">Application Deadline</Label>
+                  <Label htmlFor="applicationDeadline" className="mb-1.5 block">Application Deadline</Label>
                   <Input
                     id="applicationDeadline"
                     type="date"
                     value={formData.applicationDeadline}
                     onChange={(e) => handleInputChange("applicationDeadline", e.target.value)}
-                    className="input-modern"
+                    className="input-modern border-2 border-black dark:border-white"
                   />
                 </div>
               </CardContent>
@@ -397,35 +374,35 @@ export default function EditJobPosting() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-2">
-                  <Label htmlFor="description">Job Description *</Label>
+                  <Label htmlFor="description" className="mb-1.5 block">Job Description *</Label>
                   <Textarea
                     id="description"
                     placeholder="Describe the role, responsibilities, and what makes this position exciting..."
                     value={formData.description}
                     onChange={(e) => handleInputChange("description", e.target.value)}
-                    className="input-modern min-h-[120px] resize-none"
+                    className="input-modern border-2 border-black dark:border-white min-h-[120px] resize-none"
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="requirements">Requirements</Label>
+                  <Label htmlFor="requirements" className="mb-1.5 block">Requirements</Label>
                   <Textarea
                     id="requirements"
                     placeholder="List the required qualifications, experience, and skills..."
                     value={formData.requirements}
                     onChange={(e) => handleInputChange("requirements", e.target.value)}
-                    className="input-modern min-h-[100px] resize-none"
+                    className="input-modern border-2 border-black dark:border-white min-h-[100px] resize-none"
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="benefits">Benefits & Perks</Label>
+                  <Label htmlFor="benefits" className="mb-1.5 block">Benefits & Perks</Label>
                   <Textarea
                     id="benefits"
                     placeholder="Describe the benefits, perks, and what makes your company great..."
                     value={formData.benefits}
                     onChange={(e) => handleInputChange("benefits", e.target.value)}
-                    className="input-modern min-h-[100px] resize-none"
+                    className="input-modern border-2 border-black dark:border-white min-h-[100px] resize-none"
                   />
                 </div>
               </CardContent>
@@ -449,10 +426,10 @@ export default function EditJobPosting() {
                     value={newSkill}
                     onChange={(e) => setNewSkill(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addSkill())}
-                    className="input-modern flex-1"
+                    className="input-modern border-2 border-black dark:border-white flex-1"
                   />
                   <Select value={newSkillLevel} onValueChange={(v: Skill['level']) => setNewSkillLevel(v)}>
-                    <SelectTrigger className="input-modern w-[150px]">
+                    <SelectTrigger className="input-modern border-2 border-black dark:border-white w-[150px]">
                       <SelectValue placeholder="Level" />
                     </SelectTrigger>
                     <SelectContent>
@@ -512,88 +489,106 @@ export default function EditJobPosting() {
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.5, delay: 0.2 }}
           >
-            <Card className="modern-card sticky top-24">
-              <CardHeader>
-                <CardTitle className="flex items-center space-x-2">
-                  <Eye className="w-5 h-5 text-primary" />
-                  <span>Preview</span>
-                </CardTitle>
-                <CardDescription>
-                  How your job posting will appear to candidates
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div>
-                  <h3 className="text-lg font-semibold text-foreground mb-2">
-                    {formData.title || "Job Title"}
-                  </h3>
-                  <p className="text-sm text-muted-foreground mb-3">
-                    {formData.department || "Department"}
-                  </p>
-                  
-                  <div className="space-y-2 text-sm">
-                    <div className="flex items-center text-muted-foreground">
-                      <MapPin className="w-4 h-4 mr-2" />
-                      {formData.location || "Location"}
-                    </div>
-                    <div className="flex items-center text-muted-foreground">
-                      <Building className="w-4 h-4 mr-2" />
-                      {formData.employmentType?.replace('_', ' ').toLowerCase() || "Employment Type"}
-                    </div>
-                    <div className="flex items-center text-muted-foreground">
-                      <Clock className="w-4 h-4 mr-2" />
-                      {formData.experienceLevel || "Experience Level"}
-                    </div>
-                    {(formData.salaryMin || formData.salaryMax) && (
-                      <div className="flex items-center text-muted-foreground">
-                        <DollarSign className="w-4 h-4 mr-2" />
-                        {formData.salaryMin && formData.salaryMax 
-                          ? `$${parseInt(formData.salaryMin).toLocaleString()} - $${parseInt(formData.salaryMax).toLocaleString()}`
-                          : formData.salaryMin 
-                            ? `$${parseInt(formData.salaryMin).toLocaleString()}+`
-                            : `Up to $${parseInt(formData.salaryMax).toLocaleString()}`
-                        }
+            <div className="sticky top-24 space-y-6">
+              {/* Sticky Action Buttons */}
+              <div className="flex items-center justify-end">
+                <Button 
+                  onClick={() => handleSubmit(true)}
+                  disabled={isLoading}
+                  className="bg-gradient-to-r from-primary to-primary/90 hover:from-primary/90 hover:to-primary shadow-lg"
+                >
+                  {isLoading ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" /> : <Sparkles className="w-4 h-4 mr-2" />}
+                  Update & Publish
+                </Button>
+              </div>
+
+              {/* Preview Card */}
+              <Card className="modern-card">
+                <CardHeader>
+                  <CardTitle className="flex items-center space-x-2">
+                    <Eye className="w-5 h-5 text-primary" />
+                    <span>Preview</span>
+                  </CardTitle>
+                  <CardDescription>
+                    How your job posting will appear to candidates
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div>
+                    <h3 className="text-lg font-semibold text-foreground mb-2">
+                      {formData.title || "Job Title"}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2 mt-2 mb-4 text-sm">
+                        {formData.department && <Badge variant="outline" className="capitalize font-normal text-xs border-indigo-200 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200"><Building className="w-3.5 h-3.5 mr-1" />{formData.department}</Badge>}
+                        {formData.employmentType && <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 border-blue-200 dark:border-blue-700"><Briefcase className="w-3.5 h-3.5 mr-1" />{formData.employmentType.replace('_',' ')}</Badge>}
+                        {formData.remoteType && <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200 border-violet-200 dark:border-violet-700">{formData.remoteType}</Badge>}
+                        {formData.experienceLevel && <Badge className="bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200 border-cyan-200 dark:border-cyan-700">{formData.experienceLevel.charAt(0) + formData.experienceLevel.slice(1).toLowerCase()}</Badge>}
+                        {(formData.salaryMin || formData.salaryMax) && (
+                          <Badge className="bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200 border-green-200 dark:border-green-700">
+                            <DollarSign className="w-3.5 h-3.5 mr-1" />
+                            {formData.salaryMin && formData.salaryMax 
+                              ? `Kshs ${Math.round(parseInt(formData.salaryMin) / 1000)}k - ${Math.round(parseInt(formData.salaryMax) / 1000)}k`
+                              : formData.salaryMin 
+                                ? `Kshs ${Math.round(parseInt(formData.salaryMin) / 1000)}k+`
+                                : `Up to Kshs ${Math.round(parseInt(formData.salaryMax) / 1000)}k`
+                            }
+                          </Badge>
+                        )}
+                        {formData.location && (
+                          <Badge variant="outline" className="text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600">
+                            <MapPin className="w-3.5 h-3.5 mr-1" />{formData.location}
+                          </Badge>
+                        )}
+                        {formData.applicationDeadline && (
+                          <Badge variant="outline" className="font-normal text-xs border-orange-200 dark:border-orange-700 bg-orange-50 dark:bg-orange-900/50 text-orange-800 dark:text-orange-200">
+                            <Clock className="w-3.5 h-3.5 mr-1" />Deadline: {new Date(formData.applicationDeadline).toLocaleDateString()}
+                          </Badge>
+                        )}
+                        {formData.createdAt && (
+                          <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                            <Calendar className="w-3.5 h-3.5 mr-1" />Posted: {new Date(formData.createdAt).toLocaleDateString()}
+                          </Badge>
+                        )}
                       </div>
-                    )}
                   </div>
 
-                  <div className="flex flex-wrap gap-2 mt-4">
-                    {formData.remoteType && (
-                      <Badge variant="outline" className="text-xs capitalize">
-                        {formData.remoteType.toLowerCase()}
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-
-                {formData.description && (
-                  <div>
-                    <h4 className="font-medium mb-2">Description</h4>
-                    <p className="text-sm text-muted-foreground line-clamp-4">
-                      {formData.description}
-                    </p>
-                  </div>
-                )}
-
-                {skills.length > 0 && (
-                  <div>
-                    <h4 className="font-medium mb-2">Skills</h4>
-                    <div className="flex flex-wrap gap-1">
-                      {skills.slice(0, 6).map((skill) => (
-                        <Badge key={skill.name} variant="outline" className="text-xs">
-                          {skill.name}
-                        </Badge>
-                      ))}
-                      {skills.length > 6 && (
-                        <Badge variant="outline" className="text-xs">
-                          +{skills.length - 6} more
-                        </Badge>
-                      )}
+                  {formData.description && (
+                    <div>
+                      <h4 className="font-semibold text-lg mb-3 flex items-center gap-2"><Briefcase className="w-5 h-5" /> Job Description</h4>
+                      <p className="text-sm text-muted-foreground whitespace-pre-wrap break-words leading-relaxed line-clamp-4">{formData.description}</p>
                     </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+                  )}
+
+                  {formData.requirements && (
+                    <div className="pt-2">
+                      <h4 className="font-semibold text-lg mb-3 flex items-center gap-2"><FileText className="w-5 h-5" /> Requirements</h4>
+                      <p className="text-sm text-muted-foreground whitespace-pre-wrap break-words leading-relaxed line-clamp-4">{formData.requirements}</p>
+                    </div>
+                  )}
+
+                  {formData.benefits && (
+                    <div className="pt-2">
+                      <h4 className="font-semibold text-lg mb-3 flex items-center gap-2"><Sparkles className="w-5 h-5" /> Benefits</h4>
+                      <p className="text-sm text-muted-foreground whitespace-pre-wrap break-words leading-relaxed line-clamp-4">{formData.benefits}</p>
+                    </div>
+                  )}
+
+                  {skills.length > 0 && (
+                    <div className="pt-2">
+                      <h4 className="font-semibold text-lg mb-3 flex items-center gap-2"><Users className="w-5 h-5" /> Skills</h4>
+                      <div className="flex flex-wrap gap-2">
+                        {skills.slice(0, 6).map((skill) => (
+                          <Badge key={skill.name} variant="secondary" className="px-2 py-1 bg-primary/10 text-primary border-primary/20">
+                            <span>{skill.name}</span><span className="text-xs opacity-60 ml-1.5 capitalize">({skill.level.toLowerCase()})</span>
+                          </Badge>
+                        ))}
+                        {skills.length > 6 && <Badge variant="outline" className="text-xs">+{skills.length - 6} more</Badge>}
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
           </motion.div>
         </div>
       </div>

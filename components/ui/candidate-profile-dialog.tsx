@@ -202,8 +202,8 @@ export function CandidateProfileDialog({ application, open, onOpenChange, onSche
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="flex-1" onClick={() => onMessage(application)}>
-                  <Button variant="outline" className="w-full" disabled={isJobClosed}>
+                <div className="flex-1" onClick={isJobClosed ? undefined : () => onMessage(application)}>
+                  <Button variant="outline" className="w-full border-primary text-primary hover:bg-primary hover:text-primary-foreground dark:border-blue-500 dark:text-blue-400 dark:hover:bg-blue-500 dark:hover:text-white transition-colors duration-200" disabled={isJobClosed}>
                     <MessageSquare className="w-4 h-4 mr-2" /> Message
                   </Button>
                 </div>

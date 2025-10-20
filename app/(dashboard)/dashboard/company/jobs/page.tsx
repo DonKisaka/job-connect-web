@@ -1,6 +1,6 @@
 "use client"
 
-import { Job, JobSkill, Skill, Application, JobSeeker, User } from "@prisma/client"
+import { Job, JobSkill, Skill, Application, JobSeeker, User, Experience, Education } from "@prisma/client"
 import { useSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -28,6 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
 import { DashboardNav } from "@/components/layout/dashboard-nav"
+import { CandidateProfileDialog } from "@/components/ui/candidate-profile-dialog"
 import { 
   Plus, 
   MapPin,
@@ -38,8 +39,11 @@ import {
   Trash2,
   Briefcase,
   Calendar,
+  Clock,
+  CheckCircle,
 } from "lucide-react"
 import { useDashboard } from "@/context/DashboardContext"
+import { useConversation } from "@/context/ConversationContext"
 
 type JobWithRelations = Job & {
   skills: (JobSkill & { skill: Skill })[];
@@ -49,8 +53,12 @@ type JobWithRelations = Job & {
 };
 
 type ApplicationWithRelations = Application & {
+  job: Pick<Job, 'title' | 'location' | 'salaryMin' | 'salaryMax' | 'employmentType' | 'applicationDeadline' | 'status'>;
   jobSeeker: JobSeeker & {
-    user: Pick<User, "name" | "email" | "image">;
+    user: Pick<User, 'id' | 'name' | 'email' | 'image'>;
+    skills: { skill: Skill }[];
+    experiences: Experience[];
+    educations: Education[];
   };
 };
 
@@ -69,7 +77,10 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [isScheduling, setIsScheduling] = useState(false);
   const [schedulingFor, setSchedulingFor] = useState<ApplicationWithRelations | null>(null);
+  const [viewingCandidate, setViewingCandidate] = useState<ApplicationWithRelations | null>(null);
+  const [scheduledApplicationIds, setScheduledApplicationIds] = useState<Set<string>>(new Set());
   const { targetCompanyJobsTab, setTargetCompanyJobsTab } = useDashboard();
+  const { setNewConversationInfo } = useConversation();
 
   const [activeTab, setActiveTab] = useState(targetCompanyJobsTab || 'active');
 
@@ -95,18 +106,26 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
     }
 
     const fetchJobs = async () => {
+      setIsLoading(true);
       try {
-        const response = await fetch('/api/jobs/company');
-        if (response.ok) {
-          const data = await response.json();
+        const [jobsResponse, interviewsResponse] = await Promise.all([
+          fetch('/api/jobs/company'),
+          fetch('/api/interviews/company')
+        ]);
+
+        if (jobsResponse.ok) {
+          const data = await jobsResponse.json();
           setJobs(data);
-        } else {
-          console.error("Failed to fetch jobs");
         }
+        if (interviewsResponse.ok) {
+          const interviews = await interviewsResponse.json();
+          setScheduledApplicationIds(new Set(interviews.map((i: any) => i.applicationId)));
+        }
+
       } catch (error) {
         console.error("Error fetching jobs:", error);
       } finally {
-        setIsLoading(false);
+        setIsLoading(false)
       }
     };
 
@@ -118,7 +137,7 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
     setIsDialogOpen(true);
     setIsApplicationsLoading(true);
     try {
-      const response = await fetch(`/api/jobs/company/${job.id}/applications`);
+      const response = await fetch(`/api/jobs/company/${job.id}/applications?full=true`);
       if (response.ok) {
         const data = await response.json();
         setApplications(data);
@@ -170,15 +189,13 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
     const formData = new FormData(e.currentTarget);
     const data = Object.fromEntries(formData.entries());
 
+    const companyId = jobs.find(job => job.id === selectedJob?.id)?.companyId;
+
     try {
       const response = await fetch('/api/interviews/company', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          ...data, 
-          jobSeekerId: schedulingFor.jobSeekerId, 
-          applicationId: schedulingFor.id 
-        }),
+        body: JSON.stringify({ ...data, jobSeekerId: schedulingFor.jobSeekerId, applicationId: schedulingFor.id, companyId }),
       });
 
       if (response.ok) {
@@ -191,6 +208,20 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
       setIsScheduling(false);
     }
   }
+
+  const handleMessageCandidate = (application: ApplicationWithRelations) => {
+    if (!application) return;
+    setNewConversationInfo({
+      candidateId: application.jobSeeker.user.id,
+      name: application.jobSeeker.user.name,
+      avatar: application.jobSeeker.user.image,
+      applicationId: application.id,
+      jobId: application.jobId ?? undefined,
+      jobTitle: application.job.title,
+    });
+    router.push('/dashboard/company/messages');
+  };
+
 
   const activeJobs = jobs.filter(job => job.status === 'ACTIVE');
   const draftJobs = jobs.filter(job => job.status === 'DRAFT');
@@ -226,6 +257,17 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
     }
   }
 
+  const getSkillBadge = (skillName: string) => {
+    return (
+      <Badge
+        variant="secondary"
+        className="text-xs bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 transition-colors"
+      >
+        {skillName}
+      </Badge>
+    );
+  };
+
   if (status === "loading" || isLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950 flex items-center justify-center">
@@ -256,11 +298,13 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
         </div>
 
         <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-          <TabsList className="modern-card p-1">
-            <TabsTrigger value="active">Active ({activeJobs.length})</TabsTrigger>
-            <TabsTrigger value="drafts">Drafts ({draftJobs.length})</TabsTrigger>
-            <TabsTrigger value="closed">Closed ({closedJobs.length})</TabsTrigger>
-          </TabsList>
+          <div className="flex justify-center overflow-x-auto">
+            <TabsList className="grid w-full grid-cols-3 sm:w-auto sm:grid-flow-col">
+              <TabsTrigger value="active" className="data-[state=active]:bg-green-600 data-[state=active]:text-green-50">Active ({activeJobs.length})</TabsTrigger>
+              <TabsTrigger value="drafts" className="data-[state=active]:bg-yellow-500 data-[state=active]:text-yellow-50">Drafts ({draftJobs.length})</TabsTrigger>
+              <TabsTrigger value="closed" className="data-[state=active]:bg-slate-600 data-[state=active]:text-slate-50">Closed ({closedJobs.length})</TabsTrigger>
+            </TabsList>
+          </div>
 
           <TabsContent value="active" className="space-y-6">
             {activeJobs.length > 0 ? (
@@ -268,104 +312,97 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
                 {activeJobs.map((job) => (
                   <Card key={job.id} className="modern-card hover:shadow-lg transition-shadow flex flex-col">
                     <CardContent className="p-6">
-                      <div className="flex items-start justify-between mb-4">
-                        <div className="flex-1">
-                          <div className="flex items-start justify-between mb-2">
-                            <div>
-                              <h3 className="text-xl font-semibold text-foreground mb-1">
-                                {job.title}
-                              </h3>
-                              {/* <p className="text-muted-foreground mb-2">{job.department}</p> */}
-                            </div>
+                      <div className="flex flex-col h-full">
+                        <div className="flex-grow">
+                          <div className="flex items-start justify-between mb-3">
+                            <h3 className="text-xl font-semibold text-foreground">{job.title}</h3>
                             <div className="flex items-center space-x-2">
+                              <CheckCircle className="w-5 h-5 text-green-600" />
                               {getStatusBadge(job.status)}
-                              {getRemoteBadge(job.remoteType)}
                             </div>
                           </div>
-                          
-                          <div className="flex items-center space-x-6 text-sm text-muted-foreground mb-3">
-                            <div className="flex items-center">
-                              <MapPin className="w-4 h-4 mr-1" />
-                              {job.location}
-                            </div>
-                            <div className="flex items-center">
-                              <DollarSign className="w-4 h-4 mr-1.5" />
+
+                          <div className="flex flex-wrap items-center gap-2 mt-2 mb-4">
+                            <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 border-blue-200 dark:border-blue-700">
+                              <Briefcase className="w-3.5 h-3.5 mr-1" />{job.employmentType ? job.employmentType.replace('_',' ') : 'Not specified'}
+                            </Badge>
+                            <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200 border-violet-200 dark:border-violet-700">
+                              {job.remoteType}
+                            </Badge>
+                            <Badge className="bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200 border-green-200 dark:border-green-700">
+                              <DollarSign className="w-3.5 h-3.5 mr-1" />
                               {job.salaryMin && job.salaryMax 
                                 ? `Kshs ${
                                     job.salaryMin >= 1000 ? `${Math.round(job.salaryMin / 1000)}k` : job.salaryMin
                                   } - ${
                                     job.salaryMax >= 1000 ? `${Math.round(job.salaryMax / 1000)}k` : job.salaryMax
                                   }`
-                                : "Not specified"}
-                            </div>
-
-                            <div className="flex items-center">
-                              <Calendar className="w-4 h-4 mr-1" />
-                              Posted {new Date(job.createdAt).toLocaleDateString()}
-                            </div>
+                                : 'Competitive'}
+                            </Badge>
+                            <Badge variant="outline" className="text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600">
+                              <MapPin className="w-3.5 h-3.5 mr-1" />{job.location}
+                            </Badge>
                           </div>
 
-                          <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
-                            {job.description}
-                          </p>
-
                           <div className="flex flex-wrap gap-2 mb-4">
-                            {job.skills.slice(0, 4).map(({ skill }, index) => (
-                              <Badge key={index} variant="outline" className="text-xs">
-                                {skill.name}
-                              </Badge>
+                            {job.skills.slice(0, 4).map(({ skill }) => (
+                              <div key={skill.id}>{getSkillBadge(skill.name)}</div>
                             ))}
-                            {job.skills.length > 4 && (
-                              <Badge variant="outline" className="text-xs">
-                                +{job.skills.length - 4} more
+                            {job.skills.length > 4 && <Badge variant="outline" className="text-xs">+{job.skills.length - 4} more</Badge>}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 mt-4 mb-4">
+                            <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                              <Calendar className="w-3 h-3 mr-1.5" />
+                              Posted: {new Date(job.createdAt).toLocaleDateString()}
+                            </Badge>
+                            {job.applicationDeadline && (
+                              <Badge variant="outline" className="font-normal text-xs border-orange-200 dark:border-orange-700 bg-orange-50 dark:bg-orange-900/50 text-orange-800 dark:text-orange-200">
+                                <Clock className="w-3 h-3 mr-1.5" />
+                                Deadline: {new Date(job.applicationDeadline).toLocaleDateString()}
                               </Badge>
                             )}
                           </div>
+                        </div>
 
-                          <div className="flex items-center justify-between pt-4 border-t">
-                            <div className="flex items-center space-x-6 text-sm">
-                              <div className="flex items-center text-muted-foreground">
-                                <Users className="w-4 h-4 mr-1" />
-                                <span className="font-medium">{job._count.applications}</span>
-                                <span className="ml-1">applications</span>
-                              </div>
-                              {/* <div className="flex items-center text-slate-600">
-                                <Eye className="w-4 h-4 mr-1" />
-                                <span className="font-medium">{job.views}</span>
-                                <span className="ml-1">views</span>
-                              </div> */}
-                            </div>
-                            <div className="flex items-center space-x-2">                              
-                              <Button variant="outline" size="sm" onClick={() => handleViewApplications(job)}>
-                                <Eye className="w-4 h-4 mr-2" />
-                                View Applications
+                        <div className="flex items-center justify-between pt-4 border-t">
+                          <div className="flex items-center text-muted-foreground">
+                            <Users className="w-4 h-4 mr-1.5" />
+                            <span className="font-medium">{job._count.applications}</span>
+                            <span className="ml-1">
+                              {job._count.applications === 1 ? 'application' : 'applications'}
+                            </span>
+                          </div>
+                          <div className="flex items-center space-x-2">
+                            <Button variant="outline" size="sm" onClick={() => handleViewApplications(job)} className="border-primary text-primary hover:bg-primary hover:text-primary-foreground dark:border-blue-500 dark:text-blue-400 dark:hover:bg-blue-500 dark:hover:text-white transition-colors duration-200">
+                              <Eye className="w-4 h-4 mr-2" />
+                              View Applications
+                            </Button>
+                            <Link href={`/dashboard/company/jobs/${job.id}/edit`}>
+                              <Button size="sm" className="btn-gradient">
+                                <Edit className="w-4 h-4 mr-2" />
+                                Edit Job
                               </Button>
-                              <Link href={`/dashboard/company/jobs/${job.id}/edit`}>
-                                <Button variant="outline" size="sm">
-                                  <Edit className="w-4 h-4 mr-2" />
-                                  Edit
+                            </Link>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700 border-red-200 hover:bg-red-50">
+                                  Close
                                 </Button>
-                              </Link>
-                              <AlertDialog>
-                                <AlertDialogTrigger asChild>
-                                  <Button variant="outline" size="sm" className="text-red-600 hover:text-red-700 border-red-200 hover:bg-red-50">
-                                    Close
-                                  </Button>
-                                </AlertDialogTrigger>
-                                <AlertDialogContent>
-                                  <AlertDialogHeader>
-                                    <AlertDialogTitle>Are you sure you want to close this job?</AlertDialogTitle>
-                                    <AlertDialogDescription>
-                                      This will move the job to the "Closed" tab and it will no longer be visible to candidates.
-                                    </AlertDialogDescription>
-                                  </AlertDialogHeader>
-                                  <AlertDialogFooter>
-                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                    <AlertDialogAction onClick={() => handleStatusChange(job.id, 'CLOSED')}>Confirm Close</AlertDialogAction>
-                                  </AlertDialogFooter>
-                                </AlertDialogContent>
-                              </AlertDialog>
-                            </div>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Are you sure you want to close this job?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This will move the job to the "Closed" tab and it will no longer be visible to candidates.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction onClick={() => handleStatusChange(job.id, 'CLOSED')}>Confirm Close</AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
                           </div>
                         </div>
                       </div>
@@ -398,84 +435,89 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
                 {draftJobs.map((job) => (
                   <Card key={job.id} className="modern-card hover:shadow-lg transition-shadow border-dashed flex flex-col">
                     <CardContent className="p-6">
-                      <div className="flex items-start justify-between mb-4">
-                        <div className="flex-1">
-                          <div className="flex items-start justify-between mb-2">
-                            <div>
-                              <h3 className="text-xl font-semibold text-foreground mb-1">
-                                {job.title}
-                              </h3>
-                              {/* <p className="text-muted-foreground mb-2">{job.department}</p> */}
-                            </div>
-                            <div className="flex items-center space-x-2">
-                              {getStatusBadge(job.status)}
-                              {getRemoteBadge(job.remoteType)}
-                            </div>
+                      <div className="flex flex-col h-full">
+                        <div className="flex-grow">
+                          <div className="flex items-start justify-between mb-3">
+                            <h3 className="text-xl font-semibold text-foreground">{job.title}</h3>
+                            {getStatusBadge(job.status)}
                           </div>
-                          
-                          <div className="flex items-center space-x-6 text-sm text-muted-foreground mb-3">
-                            <div className="flex items-center">
-                              <MapPin className="w-4 h-4 mr-1" />
-                              {job.location}
-                            </div>
-                            <div className="flex items-center">
-                              <DollarSign className="w-4 h-4 mr-1" />
+
+                          <div className="flex flex-wrap items-center gap-2 mt-2 mb-4">
+                            <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 border-blue-200 dark:border-blue-700">
+                              <Briefcase className="w-3.5 h-3.5 mr-1" />{job.employmentType ? job.employmentType.replace('_',' ') : 'Not specified'}
+                            </Badge>
+                            <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200 border-violet-200 dark:border-violet-700">
+                              {job.remoteType}
+                            </Badge>
+                            <Badge className="bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200 border-green-200 dark:border-green-700">
+                              <DollarSign className="w-3.5 h-3.5 mr-1" />
                               {job.salaryMin && job.salaryMax 
                                 ? `Kshs ${
                                     job.salaryMin >= 1000 ? `${Math.round(job.salaryMin / 1000)}k` : job.salaryMin
                                   } - ${
                                     job.salaryMax >= 1000 ? `${Math.round(job.salaryMax / 1000)}k` : job.salaryMax
                                   }`
-                                : "Not specified"}
-                            </div>
+                                : 'Competitive'}
+                            </Badge>
+                            <Badge variant="outline" className="text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600">
+                              <MapPin className="w-3.5 h-3.5 mr-1" />{job.location}
+                            </Badge>
                           </div>
-
-                          <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
-                            {job.description}
-                          </p>
 
                           <div className="flex flex-wrap gap-2 mb-4">
-                            {job.skills.map(({ skill }, index) => (
-                              <Badge key={index} variant="outline" className="text-xs">
-                                {skill.name}
-                              </Badge>
+                            {job.skills.slice(0, 4).map(({ skill }) => (
+                              <div key={skill.id}>{getSkillBadge(skill.name)}</div>
                             ))}
+                            {job.skills.length > 4 && <Badge variant="outline" className="text-xs">+{job.skills.length - 4} more</Badge>}
                           </div>
 
-                          <div className="flex items-center justify-between pt-4 border-t">
-                            <div className="text-sm text-slate-500">
-                              Draft saved - not yet published
-                            </div>
-                            <div className="flex items-center space-x-2">
-                              <Link href={`/dashboard/company/jobs/${job.id}/edit`}>
-                                <Button variant="outline" size="sm">
-                                  <Edit className="w-4 h-4 mr-2" />
-                                  Continue Editing
-                                </Button>
-                              </Link>
-                              <Button size="sm" onClick={() => handleStatusChange(job.id, 'ACTIVE')}>
-                                Publish Job
+                          <div className="flex flex-wrap items-center gap-2 mt-4 mb-4">
+                            <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                              <Calendar className="w-3 h-3 mr-1.5" />
+                              Created: {new Date(job.createdAt).toLocaleDateString()}
+                            </Badge>
+                            {job.applicationDeadline && (
+                              <Badge variant="outline" className="font-normal text-xs border-orange-200 dark:border-orange-700 bg-orange-50 dark:bg-orange-900/50 text-orange-800 dark:text-orange-200">
+                                <Clock className="w-3 h-3 mr-1.5" />
+                                Deadline: {new Date(job.applicationDeadline).toLocaleDateString()}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-4 border-t">
+                          <div className="text-sm text-muted-foreground">
+                            Draft saved
+                          </div>
+                          <div className="flex items-center space-x-2">
+                            <Link href={`/dashboard/company/jobs/${job.id}/edit`}>
+                              <Button variant="outline" size="sm">
+                                <Edit className="w-4 h-4 mr-2" />
+                                Continue Editing
                               </Button>
-                              <AlertDialog>
-                                <AlertDialogTrigger asChild>
-                                  <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-red-600">
-                                    Close
-                                  </Button>
-                                </AlertDialogTrigger>
-                                <AlertDialogContent>
-                                  <AlertDialogHeader>
-                                    <AlertDialogTitle>Are you sure you want to close this draft?</AlertDialogTitle>
-                                    <AlertDialogDescription>
-                                      This will move the job to the "Closed" tab. This action cannot be undone.
-                                    </AlertDialogDescription>
-                                  </AlertDialogHeader>
-                                  <AlertDialogFooter>
-                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                    <AlertDialogAction onClick={() => handleStatusChange(job.id, 'CLOSED')}>Confirm Close</AlertDialogAction>
-                                  </AlertDialogFooter>
-                                </AlertDialogContent>
-                              </AlertDialog>
-                            </div>
+                            </Link>
+                            <Button size="sm" className="btn-gradient" onClick={() => handleStatusChange(job.id, 'ACTIVE')}>
+                              Publish Job
+                            </Button>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-red-600 h-9 w-9">
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Are you sure you want to close this draft?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    This will move the job to the "Closed" tab. This action cannot be undone.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel> 
+                                  <AlertDialogAction onClick={() => handleStatusChange(job.id, 'CLOSED')}>Confirm Close</AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
                           </div>
                         </div>
                       </div>
@@ -502,76 +544,74 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
                 {closedJobs.map((job) => (
                   <Card key={job.id} className="modern-card hover:shadow-lg transition-shadow opacity-75 flex flex-col">
                     <CardContent className="p-6">
-                      <div className="flex items-start justify-between mb-4">
-                        <div className="flex-1">
-                          <div className="flex items-start justify-between mb-2">
-                            <div>
-                              <h3 className="text-xl font-semibold text-foreground mb-1">
-                                {job.title}
-                              </h3>
-                              {/* <p className="text-muted-foreground mb-2">{job.department}</p> */}
-                            </div>
-                            <div className="flex items-center space-x-2">
-                              {getStatusBadge(job.status)}
-                              {getRemoteBadge(job.remoteType)}
-                            </div>
+                      <div className="flex flex-col h-full">
+                        <div className="flex-grow">
+                          <div className="flex items-start justify-between mb-3">
+                            <h3 className="text-xl font-semibold text-foreground">{job.title}</h3>
+                            {getStatusBadge(job.status)}
                           </div>
-                          
-                          <div className="flex items-center space-x-6 text-sm text-muted-foreground mb-3">
-                            <div className="flex items-center">
-                              <MapPin className="w-4 h-4 mr-1" />
-                              {job.location}
-                            </div>
-                            <div className="flex items-center">
-                              <DollarSign className="w-4 h-4 mr-1" />
+
+                          <div className="flex flex-wrap items-center gap-2 mt-2 mb-4">
+                            <Badge className="bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200 border-blue-200 dark:border-blue-700">
+                              <Briefcase className="w-3.5 h-3.5 mr-1" />{job.employmentType ? job.employmentType.replace('_',' ') : 'Not specified'}
+                            </Badge>
+                            <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200 border-violet-200 dark:border-violet-700">
+                              {job.remoteType}
+                            </Badge>
+                            <Badge className="bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-200 border-green-200 dark:border-green-700">
+                              <DollarSign className="w-3.5 h-3.5 mr-1" />
                               {job.salaryMin && job.salaryMax 
                                 ? `Kshs ${
                                     job.salaryMin >= 1000 ? `${Math.round(job.salaryMin / 1000)}k` : job.salaryMin
                                   } - ${
                                     job.salaryMax >= 1000 ? `${Math.round(job.salaryMax / 1000)}k` : job.salaryMax
                                   }`
-                                : "Not specified"}
-                            </div>
-                            <div className="flex items-center">
-                              <Calendar className="w-4 h-4 mr-1" />
-                              Posted {new Date(job.createdAt).toLocaleDateString()}
-                            </div>
+                                : 'Competitive'}
+                            </Badge>
+                            <Badge variant="outline" className="text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600">
+                              <MapPin className="w-3.5 h-3.5 mr-1" />{job.location}
+                            </Badge>
                           </div>
 
-                          <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
-                            {job.description}
-                          </p>
-                          
-                          <div className="bg-card p-3 rounded-lg mb-4">
-                            <p className="text-sm text-muted-foreground">
-                              <strong>Closed:</strong> Position filled
-                            </p>
+                          <div className="flex flex-wrap gap-2 mb-4">
+                            {job.skills.slice(0, 4).map(({ skill }) => (
+                              <div key={skill.id}>{getSkillBadge(skill.name)}</div>
+                            ))}
+                            {job.skills.length > 4 && <Badge variant="outline" className="text-xs">+{job.skills.length - 4} more</Badge>}
                           </div>
 
-                          <div className="flex items-center justify-between pt-4 border-t">
-                            <div className="flex items-center space-x-6 text-sm">
-                              <div className="flex items-center text-slate-600">
-                                <Users className="w-4 h-4 mr-1" />
-                                <span className="font-medium">{job._count.applications}</span>
-                                <span className="ml-1">applications</span>
-                              </div>
-                              {/* <div className="flex items-center text-slate-600">
-                                <Eye className="w-4 h-4 mr-1" />
-                                <span className="font-medium">{job.views}</span>
-                                <span className="ml-1">views</span>
-                              </div> */}
-                            </div>
-                            <div className="flex items-center space-x-2">
-                              <Button variant="outline" size="sm" onClick={() => handleViewApplications(job)}>
-                                <Eye className="w-4 h-4 mr-2" />
-                                View Report
+                          <div className="flex flex-wrap items-center gap-2 mt-4 mb-4">
+                            <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                              <Calendar className="w-3 h-3 mr-1.5" />
+                              Posted: {new Date(job.createdAt).toLocaleDateString()}
+                            </Badge>
+                            {job.applicationDeadline && (
+                              <Badge variant="outline" className="font-normal text-xs border-orange-200 dark:border-orange-700 bg-orange-50 dark:bg-orange-900/50 text-orange-800 dark:text-orange-200">
+                                <Clock className="w-3 h-3 mr-1.5" />
+                                Deadline: {new Date(job.applicationDeadline).toLocaleDateString()}
+                              </Badge>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-4 border-t">
+                          <div className="flex items-center text-muted-foreground">
+                            <Users className="w-4 h-4 mr-1.5" />
+                            <span className="font-medium">{job._count.applications}</span>
+                            <span className="ml-1">
+                              {job._count.applications === 1 ? 'application' : 'applications'}
+                            </span>
+                          </div>
+                          <div className="flex items-center space-x-2">
+                            <Button variant="outline" size="sm" onClick={() => handleViewApplications(job)}>
+                              <Eye className="w-4 h-4 mr-2" />
+                              View Report
+                            </Button>
+                            <Link href={`/dashboard/company/jobs/new?repostFrom=${job.id}`}>
+                              <Button variant="default" size="sm" className="btn-gradient">
+                                Repost Job
                               </Button>
-                              <Link href={`/dashboard/company/jobs/new?repostFrom=${job.id}`}>
-                                <Button variant="outline" size="sm">
-                                  Repost Job
-                                </Button>
-                              </Link>
-                            </div>
+                            </Link>
                           </div>
                         </div>
                       </div>
@@ -592,7 +632,6 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
             )}
           </TabsContent>
         </Tabs>
-
       </div>
 
       <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
@@ -602,12 +641,12 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
             <DialogDescription>
               Review candidates who have applied for this position.
             </DialogDescription>
-          </DialogHeader>
+          </DialogHeader>          
           <div className="py-4 max-h-[60vh] overflow-y-auto">
             {isApplicationsLoading ? (
               <div className="space-y-4">
                 {[...Array(3)].map((_, i) => (
-                  <div key={i} className="flex items-center space-x-4">
+                  <div key={i} className="flex items-center space-x-4 p-3">
                     <Skeleton className="h-12 w-12 rounded-full" />
                     <div className="space-y-2">
                       <Skeleton className="h-4 w-[250px]" />
@@ -631,21 +670,34 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
                       </div>
                     </div>
                     <div>
-                      <Button variant="outline" size="sm" className="mr-2">View Profile</Button>
-                      <Button variant="default" size="sm" onClick={() => setSchedulingFor(app)}>
-                        <Calendar className="w-4 h-4 mr-2" /> Schedule
+                      <Button 
+                        variant="outline" 
+                        size="sm" 
+                        className="mr-2 border-primary text-primary hover:bg-primary hover:text-primary-foreground dark:border-blue-500 dark:text-blue-400 dark:hover:bg-blue-500 dark:hover:text-white transition-colors duration-200" 
+                        onClick={() => setViewingCandidate({ ...app, job: selectedJob! })}
+                      >
+                        <Eye className="w-4 h-4 mr-2" /> View Profile
                       </Button>
+                      {scheduledApplicationIds.has(app.id) ? (
+                        <Button size="sm" className="bg-green-100 text-green-700 border border-green-200 hover:bg-green-200" disabled>
+                          <CheckCircle className="w-4 h-4 mr-2" /> Scheduled
+                        </Button>
+                      ) : (
+                        <Button variant="default" size="sm" onClick={() => setSchedulingFor(app)}><Calendar className="w-4 h-4 mr-2" /> Schedule</Button>
+                      )}
                     </div>
                   </div>
                 ))}
               </div>
             ) : (
-              <p className="text-center text-muted-foreground">No applications yet for this job.</p>
+              <p className="text-center text-muted-foreground py-8">No applications yet for this job.</p>
             )}
           </div>
         </DialogContent>
       </Dialog>
-
+      <>
+        {/* This fragment is no longer strictly necessary but is kept for safety */}
+        
       {/* Nested Dialog for Scheduling */}
       <Dialog open={!!schedulingFor} onOpenChange={(isOpen) => !isOpen && setSchedulingFor(null)}>
         <DialogContent>
@@ -684,6 +736,18 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
           </form>
         </DialogContent>
       </Dialog>
+
+      <CandidateProfileDialog
+        application={viewingCandidate}
+        open={!!viewingCandidate}
+        onOpenChange={(isOpen) => !isOpen && setViewingCandidate(null)}
+        onSchedule={() => {
+          if (viewingCandidate) setSchedulingFor(viewingCandidate);
+        }}
+        onMessage={() => viewingCandidate && handleMessageCandidate(viewingCandidate)}
+        isScheduled={!!viewingCandidate && scheduledApplicationIds.has(viewingCandidate.id)}
+      />
+      </>
     </div>
   )
 }
