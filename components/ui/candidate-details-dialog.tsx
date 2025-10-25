@@ -21,6 +21,7 @@ type Candidate = JobSeeker & {
   skills: { skill: Skill }[];
   experiences: Experience[];
   educations: Education[];
+  applications: { jobId: string | null }[];
 };
 
 interface CandidateDetailsDialogProps {

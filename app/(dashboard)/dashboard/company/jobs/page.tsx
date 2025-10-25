@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Skeleton, SkeletonList } from "@/components/ui/skeleton"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -223,9 +223,19 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
   };
 
 
-  const activeJobs = jobs.filter(job => job.status === 'ACTIVE');
+  const now = new Date();
+  const activeJobs = jobs.filter(job => 
+    job.status === 'ACTIVE' && 
+    (!job.applicationDeadline || new Date(job.applicationDeadline) >= now)
+  );
   const draftJobs = jobs.filter(job => job.status === 'DRAFT');
-  const closedJobs = jobs.filter(job => job.status === 'CLOSED' || job.status === 'PAUSED');
+  const closedJobs = jobs.filter(job => 
+    job.status === 'CLOSED' || 
+    job.status === 'PAUSED' ||
+    (job.status === 'ACTIVE' && job.applicationDeadline && new Date(job.applicationDeadline) < now)
+  );
+
+  const isJobExpired = (job: JobWithRelations) => job.applicationDeadline && new Date(job.applicationDeadline) < now;
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -270,11 +280,11 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
 
   if (status === "loading" || isLoading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto"></div>
-          <p className="mt-2 text-muted-foreground">Loading jobs...</p>
-        </div>
+      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50 dark:from-slate-900 dark:via-blue-950 dark:to-purple-950">
+        <DashboardNav userType="company" />
+        <main className="container mx-auto px-4 py-8">
+          <SkeletonList count={4} />
+        </main>
       </div>
     )
   }
@@ -286,7 +296,7 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
       <div className="container mx-auto px-4 py-8">
         <div className="mb-8 flex items-center justify-between">
           <div>
-            <h1 className="text-3xl md:text-4xl font-bold gradient-text-primary mb-2">Job Postings</h1>
+            <h1 className="text-3xl md:text-4xl font-bold gradient-text-primary mb-2 py-2">Job Postings</h1>
             <p className="text-muted-foreground">Manage your job postings and track applications</p>
           </div>
           <Link href="/dashboard/company/jobs/new">
@@ -439,7 +449,12 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
                         <div className="flex-grow">
                           <div className="flex items-start justify-between mb-3">
                             <h3 className="text-xl font-semibold text-foreground">{job.title}</h3>
-                            {getStatusBadge(job.status)}
+                            <div className="flex items-center space-x-2">
+                              {isJobExpired(job) && (
+                                <Badge className="bg-red-100 text-red-700 border-red-200">Expired</Badge>
+                              )}
+                              {getStatusBadge(job.status)}
+                            </div>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 mt-2 mb-4">

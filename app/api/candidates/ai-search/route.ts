@@ -7,14 +7,14 @@ import { generateObject } from 'ai';
 import { z } from 'zod';
 
 const searchCriteriaSchema = z.object({
-  skills: z.array(z.string()).optional().describe("A list of skills to filter by. Should be an exact match from the provided list."),
+  keywords: z.array(z.string()).optional().describe("An array of relevant keywords extracted from the query, including job titles, technologies, and concepts. e.g., ['React', 'frontend', 'engineer']."),
+  skills: z.array(z.string()).optional().describe("A list of specific skills to filter by, extracted from the query and matched against the available skills list."),
   location: z.string().optional().describe("The desired location of the candidate."),
   experienceLevels: z.array(z.enum(["ENTRY", "JUNIOR", "MID", "SENIOR", "LEAD", "EXECUTIVE"])).optional().describe("A list of experience levels to filter by. Map terms like '5+ years' or 'senior' to these."),
   minSalary: z.number().optional().describe("The minimum desired salary."),
   maxSalary: z.number().optional().describe("The maximum desired salary."),
   availability: z.array(z.enum(["OPEN", "ACTIVELY_SEARCHING", "NOT_LOOKING"])).optional().describe("Candidate's job-seeking availability. 'available immediately' implies 'ACTIVELY_SEARCHING'."),
   remotePreference: z.array(z.enum(["REMOTE", "ONSITE", "HYBRID"])).optional().describe("Candidate's work location preference."),
-  bioKeywords: z.array(z.string()).optional().describe("A list of keywords to search for within the candidate's bio."),
 }).describe("The structured search criteria extracted from the user's query. This will be used to filter candidates from a database.");
 
 /**
@@ -27,26 +27,22 @@ async function parseQueryWithLLM(query: string): Promise<z.infer<typeof searchCr
   const skillNames = allSkills.map(s => s.name);
 
   const systemPrompt = `You are an expert recruitment assistant. Your task is to parse a user's natural language query for finding job candidates and convert it into a structured JSON object.
+1.  **Analyze the user's query**: Identify key concepts, job titles, technologies, locations, experience levels, and other criteria.
+2.  **Expand Keywords**: For the 'keywords' field, break down the query into individual, meaningful terms. For example, if the user searches for "senior software engineer", you should generate keywords like ["senior", "software", "engineer", "developer", "backend", "frontend"]. This ensures a wider net is cast across multiple fields like title and bio.
+3.  **Extract Structured Data**: Populate other fields like \`skills\`, \`location\`, \`experienceLevels\`, etc., if they are explicitly mentioned.
+    - For the \`skills\` array, only include terms that are an exact match from the available skills list.
+    - For \`experienceLevels\`, map terms like "5+ years" or "lead" to the appropriate enum values.
+4.  **Return ONLY JSON**: Your final output must be only a valid JSON object with no extra text or explanations.
 
-The JSON object must conform to the following Zod schema:
-\`\`\`json
-${JSON.stringify(searchCriteriaSchema.describe(""), null, 2)}
-\`\`\`
+**Available skills for the 'skills' array**: ${skillNames.join(', ')}.
 
-Available skills for filtering: ${skillNames.join(', ')}.
-Available enums:
-- experienceLevel: ENTRY, JUNIOR, MID, SENIOR, LEAD, EXECUTIVE
-- availability: OPEN, ACTIVELY_SEARCHING, NOT_LOOKING
-- remotePreference: REMOTE, ONSITE, HYBRID
-
-Analyze the user's query and extract the relevant criteria.
-- For skills, only include skills that are present in the provided list of available skills.
-- For experience, map terms like "5+ years", "senior", "lead" to the appropriate experience levels.
-- For availability, "available immediately" or "looking now" implies 'ACTIVELY_SEARCHING'.
-- For remotePreference, "fully remote" or "work from anywhere" implies 'REMOTE'.
-- For salary, extract numerical values and assign them to minSalary or maxSalary.
-
-If a criterion is not mentioned, omit it from the JSON object. Your response must be only the JSON object, with no additional text or explanations.`;
+**Example Query**: "Find me a senior software engineer in Nairobi"
+**Example JSON Output**:
+{
+  "keywords": ["senior", "software", "engineer", "developer"],
+  "location": "Nairobi",
+  "experienceLevels": ["SENIOR"]
+}`;
 
   try {
     const { object } = await generateObject({
@@ -83,6 +79,7 @@ export async function GET(req: Request) {
     // Step 2: Build the Prisma query based on the parsed criteria.
     const where: any = {
       profileVisibility: 'PUBLIC',
+      AND: [],
     };
 
     if (criteria.skills && criteria.skills.length > 0) {
@@ -95,6 +92,22 @@ export async function GET(req: Request) {
       };
     }
 
+    if (criteria.keywords && criteria.keywords.length > 0) {
+      where.AND.push({
+        OR: criteria.keywords.map((keyword: string) => ({
+          OR: [
+            { title: { contains: keyword, mode: 'insensitive' } },
+            { bio: { contains: keyword, mode: 'insensitive' } },
+            { skills: { some: { skill: { name: { contains: keyword, mode: 'insensitive' } } } } },
+            { experiences: { some: { OR: [
+              { title: { contains: keyword, mode: 'insensitive' } },
+              { description: { contains: keyword, mode: 'insensitive' } }
+            ]}}}
+          ],
+        })),
+      });
+    }
+
     if (criteria.experienceLevels && criteria.experienceLevels.length > 0) {
       where.experienceLevel = {
         in: criteria.experienceLevels,
@@ -102,10 +115,12 @@ export async function GET(req: Request) {
     }
 
     if (criteria.location) { // Simple location search
-      where.location = {
-        contains: criteria.location,
-        mode: 'insensitive',
-      };
+      where.AND.push({
+        location: {
+          contains: criteria.location,
+          mode: 'insensitive',
+        }
+      });
     }
 
     if (criteria.minSalary) {
@@ -124,14 +139,8 @@ export async function GET(req: Request) {
       where.remotePreference = { in: criteria.remotePreference };
     }
 
-    if (criteria.bioKeywords && criteria.bioKeywords.length > 0) {
-      // The 'search' operator requires full-text search to be configured.
-      // Using 'contains' for each keyword is a more general approach.
-      where.OR = (where.OR || []).concat(
-        criteria.bioKeywords.map(keyword => ({
-          bio: { contains: keyword, mode: 'insensitive' }
-        }))
-      );
+    if (where.AND.length === 0) {
+      delete where.AND;
     }
 
     // Step 3: Fetch candidates from the database.
@@ -144,6 +153,7 @@ export async function GET(req: Request) {
         skills: { include: { skill: true } },
         experiences: true,
         educations: true,
+        applications: { where: { companyId: (session.user as any).companyId } },
       },
       take: 50, // Limit results for performance
     });

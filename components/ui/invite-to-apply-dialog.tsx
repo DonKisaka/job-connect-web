@@ -25,17 +25,19 @@ type Candidate = JobSeeker & {
   user: Pick<User, 'name'>;
 };
 
-type JobWithSkills = Job & {
+type JobWithSkills = Pick<Job, 'id' | 'title' | 'employmentType' | 'location' | 'salaryMin' | 'salaryMax'> & {
   skills: (JobSkill & { skill: Skill })[];
 };
 
 interface InviteToApplyDialogProps {
   candidate: Candidate | null;
+  // We'll receive applied job IDs from the parent to avoid re-fetching
+  appliedJobIds: Set<string>;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function InviteToApplyDialog({ candidate, open, onOpenChange }: InviteToApplyDialogProps) {
+export function InviteToApplyDialog({ candidate, open, onOpenChange, appliedJobIds }: InviteToApplyDialogProps) {
   const [activeJobs, setActiveJobs] = useState<JobWithSkills[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
@@ -48,19 +50,15 @@ export function InviteToApplyDialog({ candidate, open, onOpenChange }: InviteToA
       setIsLoading(true);
       const fetchActiveJobs = async () => {
         try {
-          const response = await fetch('/api/jobs/company?status=ACTIVE');
+          const response = await fetch('/api/jobs/company?status=ACTIVE&fields=id,title,employmentType,location,salaryMin,salaryMax,skills');
           if (response.ok) {
             const jobs = await response.json();
             setActiveJobs(jobs);
           }
 
-          if (candidate) {
-            const invitationsResponse = await fetch(`/api/invitations?jobSeekerId=${candidate.id}`);
-            if (invitationsResponse.ok) {
-              const invitations: { jobId: string }[] = await invitationsResponse.json();
-              setInvitedJobIds(new Set(invitations.map(inv => inv.jobId)));
-            }
-          }
+          // Fetch invitations to prevent re-inviting
+          const invitationsResponse = await fetch(`/api/invitations?jobSeekerId=${candidate?.id}`);
+          if (invitationsResponse.ok) setInvitedJobIds(new Set((await invitationsResponse.json()).map((inv: { jobId: string }) => inv.jobId)));
         } finally {
           setIsLoading(false);
         }
@@ -72,7 +70,7 @@ export function InviteToApplyDialog({ candidate, open, onOpenChange }: InviteToA
       setMessage("");
       setInvitedJobIds(new Set());
     }
-  }, [open, candidate]);
+  }, [open, candidate?.id]);
 
   const handleSendInvitation = async () => {
     if (!selectedJobId || !candidate) return;
@@ -139,11 +137,14 @@ export function InviteToApplyDialog({ candidate, open, onOpenChange }: InviteToA
               <ScrollArea className="h-64 pr-4 -mr-4">
                 <RadioGroup onValueChange={setSelectedJobId} value={selectedJobId || ''} className="space-y-3">
                   {activeJobs.map((job) => (
-                    <Label key={job.id} htmlFor={job.id} className={`block ${invitedJobIds.has(job.id) ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
-                      <div className={`p-4 rounded-lg border-2 bg-card transition-all ${selectedJobId === job.id ? 'border-primary bg-primary/5' : 'border-transparent'}`}>
+                    <Label key={job.id} htmlFor={job.id} className={`block ${invitedJobIds.has(job.id) || appliedJobIds.has(job.id) ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}>
+                      <div className={`p-4 rounded-lg border-2 bg-card transition-all ${selectedJobId === job.id ? 'border-primary bg-primary/5' : 'border-border'}`}>
                         <div className="flex items-center gap-3">
-                          <RadioGroupItem value={job.id} id={job.id} disabled={invitedJobIds.has(job.id)} />
-                          {invitedJobIds.has(job.id) && <Badge variant="outline">Invited</Badge>}
+                          <RadioGroupItem value={job.id} id={job.id} disabled={invitedJobIds.has(job.id) || appliedJobIds.has(job.id)} />
+                          <div className="flex gap-2">
+                            {invitedJobIds.has(job.id) && <Badge variant="outline" className="border-purple-300 text-purple-700">Invited</Badge>}
+                            {appliedJobIds.has(job.id) && <Badge variant="outline" className="border-green-300 text-green-700">Applied</Badge>}
+                          </div>
                         </div>
                         <div className="mt-2">
                           <div className="flex justify-between items-start">
