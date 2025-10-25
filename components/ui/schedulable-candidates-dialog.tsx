@@ -13,7 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Calendar } from "lucide-react"
 
 type ApplicationWithRelations = Application & {
-  job: Pick<Job, 'title'>;
+  job: Pick<Job, 'id' | 'title' | 'status' | 'applicationDeadline'>;
   jobSeeker: JobSeeker & {
     user: Pick<User, 'name' | 'email' | 'image'>;
     skills: { skill: Skill }[];

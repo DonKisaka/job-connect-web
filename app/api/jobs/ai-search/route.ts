@@ -5,17 +5,23 @@ import { gemini } from '@/lib/ai/gemini';
 import { z } from 'zod';
 
 const searchCriteriaSchema = z.object({
-  keywords: z.array(z.string()).optional().describe("An array of strings containing job titles, technologies, or other relevant terms (e.g., ['React Developer', 'frontend', 'typescript'])."),
+  keywords: z.array(z.string()).optional().describe("An array of relevant keywords extracted from the query, including job titles, technologies, and concepts. e.g., ['React', 'frontend', 'engineer']."),
+  skills: z.array(z.string()).optional().describe("A list of specific skills to filter by, extracted from the query and matched against the available skills list."),
   location: z.string().optional().describe("A string representing the desired job location (e.g., 'New York, NY')."),
-  experienceLevel: z.enum(["ENTRY", "JUNIOR", "MID", "SENIOR", "LEAD", "EXECUTIVE"]).optional().describe("A string that must be one of the specified enum values."),
-  employmentType: z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "INTERNSHIP"]).optional().describe("A string that must be one of the specified enum values."),
+  experienceLevels: z.array(z.enum(["ENTRY", "JUNIOR", "MID", "SENIOR", "LEAD", "EXECUTIVE"])).optional().describe("A list of experience levels to filter by. Map terms like '5+ years' or 'senior' to these."),
+  employmentTypes: z.array(z.enum(["FULL_TIME", "PART_TIME", "CONTRACT", "INTERNSHIP"])).optional().describe("A list of employment types to filter by."),
+  minSalary: z.number().optional().describe("The minimum desired salary."),
+  maxSalary: z.number().optional().describe("The maximum desired salary."),
+  remotePreference: z.array(z.enum(["REMOTE", "ONSITE", "HYBRID"])).optional().describe("Job's work location preference."),
 }).describe("The structured search criteria extracted from the user's query for jobs.");
 
-const systemInstruction = `You are an expert job search assistant. Your task is to analyze a user's natural language query and convert it into a structured JSON object for a database search.
+const getSystemInstruction = (skillNames: string[]) => `You are an expert job search assistant. Your task is to analyze a user's natural language query and convert it into a structured JSON object for a database search.
 
 1.  **Analyze the user's query**: Identify key concepts, job titles, technologies, locations, experience levels, and employment types.
-2.  **Expand Keywords**: For the 'keywords' field, break down the query into individual, meaningful terms. Also, add relevant synonyms. For example, if the user searches for "senior architect engineer", you should generate keywords like ["senior", "architect", "engineer", "software", "lead", "technical"]. This ensures a wider net is cast.
-3.  **Extract Structured Data**: Populate the other fields like \`location\`, \`experienceLevel\`, and \`employmentType\` if they are mentioned.
+2.  **Expand Keywords**: For the 'keywords' field, break down the query into individual, meaningful terms. For example, if the user searches for "senior software engineer", you should generate keywords like ["senior", "software", "engineer", "developer", "backend", "frontend"]. This ensures a wider net is cast across multiple fields like title and description.
+3.  **Extract Structured Data**: Populate other fields like \`skills\`, \`location\`, \`experienceLevels\`, etc., if they are explicitly mentioned.
+    - For the \`skills\` array, only include terms that are an exact match from the available skills list.
+    - For \`experienceLevels\`, map terms like "5+ years" or "lead" to the appropriate enum values.
 4.  **Return ONLY JSON**: Your final output must be only a valid JSON object with no extra text or explanations.
 
 Analyze the user's query and return ONLY a valid JSON object with the extracted fields. If a field is not mentioned, omit it from the JSON.
@@ -25,8 +31,8 @@ Example JSON Output:
 {
   "keywords": ["senior", "React", "developer", "frontend", "software engineer"],
   "location": "Nairobi",
-  "experienceLevel": "SENIOR",
-  "employmentType": "FULL_TIME"
+  "experienceLevels": ["SENIOR"],
+  "employmentTypes": ["FULL_TIME"]
 }
 
 Example Query: "part-time data science internships in SF"
@@ -34,8 +40,10 @@ Example JSON Output:
 {
   "keywords": ["data science", "data scientist", "intern", "internship", "machine learning"],
   "location": "SF",
-  "employmentType": "INTERNSHIP"
-}`;
+  "employmentTypes": ["INTERNSHIP"]
+}
+
+**Available skills for the 'skills' array**: ${skillNames.join(', ')}.`;
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -46,11 +54,14 @@ export async function GET(request: Request) {
   }
 
   try {
+    const allSkills = await prisma.skill.findMany({ select: { name: true } });
+    const skillNames = allSkills.map(s => s.name);
+
     const { object: searchCriteria } = await generateObject({
       model: gemini,
       schema: searchCriteriaSchema,
       prompt: query,
-      system: systemInstruction,
+      system: getSystemInstruction(skillNames),
     });
 
     const where: any = {
@@ -58,14 +69,25 @@ export async function GET(request: Request) {
       AND: [],
     };
 
+    if (searchCriteria.skills && searchCriteria.skills.length > 0) {
+      where.AND.push({
+        skills: {
+          some: {
+            skill: {
+              name: { in: searchCriteria.skills, mode: 'insensitive' }
+            }
+          }
+        }
+      });
+    }
+
     if (searchCriteria.keywords && searchCriteria.keywords.length > 0) {
       where.AND.push({
         OR: searchCriteria.keywords.map((keyword: string) => ({
           OR: [
             { title: { contains: keyword, mode: 'insensitive' } },
             { description: { contains: keyword, mode: 'insensitive' } },
-            { skills: { some: { skill: { name: { contains: keyword, mode: 'insensitive' } } } } },
-            { department: { contains: keyword, mode: 'insensitive' } },
+            { requirements: { contains: keyword, mode: 'insensitive' } },
             { company: { industry: { contains: keyword, mode: 'insensitive' } } },
           ],
         })),
@@ -78,12 +100,28 @@ export async function GET(request: Request) {
       });
     }
 
-    if (searchCriteria.experienceLevel) {
-      where.experienceLevel = searchCriteria.experienceLevel;
+    if (searchCriteria.experienceLevels && searchCriteria.experienceLevels.length > 0) {
+      where.experienceLevel = { in: searchCriteria.experienceLevels };
     }
 
-    if (searchCriteria.employmentType) {
-      where.employmentType = searchCriteria.employmentType;
+    if (searchCriteria.employmentTypes && searchCriteria.employmentTypes.length > 0) {
+      where.employmentType = { in: searchCriteria.employmentTypes };
+    }
+
+    if (searchCriteria.minSalary) {
+      where.salaryMax = { gte: searchCriteria.minSalary };
+    }
+
+    if (searchCriteria.maxSalary) {
+      where.salaryMin = { lte: searchCriteria.maxSalary };
+    }
+
+    if (searchCriteria.remotePreference && searchCriteria.remotePreference.length > 0) {
+      where.remoteType = { in: searchCriteria.remotePreference };
+    }
+
+    if (where.AND.length === 0) {
+      delete where.AND;
     }
 
     const jobs = await prisma.job.findMany({

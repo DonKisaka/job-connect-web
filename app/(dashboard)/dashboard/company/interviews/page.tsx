@@ -11,6 +11,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ScheduleInterviewDialog } from "@/components/ui/schedule-interview-dialog"
 import { SchedulableCandidatesDialog } from "@/components/ui/schedulable-candidates-dialog"
+import { PastInterviewReportDialog } from "@/components/ui/past-interview-report-dialog"
 import { DashboardNav } from "@/components/layout/dashboard-nav"
 import { SkeletonList } from "@/components/ui/skeleton"
 import {
@@ -27,6 +28,7 @@ import {
   Plus,
   Edit,
 } from "lucide-react"
+import { formatDistanceToNow } from 'date-fns';
 
 type Interview = {
   id: string;
@@ -36,6 +38,7 @@ type Interview = {
   status: string;
   meetingUrl: string | null;
   description: string | null;
+  createdAt: string;
   jobSeeker: {
     id: string;
     user: {
@@ -49,12 +52,15 @@ type Interview = {
     job: {
       id: string;
       title: string;
+      location?: string | null;
+      salaryMin?: number | null;
+      salaryMax?: number | null;
     } | null;
   } | null;
 };
 
 type ApplicationWithRelations = Application & {
-  job: Pick<Job, 'title'>;
+  job: Pick<Job, 'id' | 'title' | 'status' | 'applicationDeadline'>;
   jobSeeker: JobSeeker & {
     user: Pick<User, 'name' | 'email' | 'image'>;
     skills: { skill: Skill }[];
@@ -77,6 +83,7 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
   const [schedulingFor, setSchedulingFor] = useState<ApplicationWithRelations | null>(null);
   const [isScheduling, setIsScheduling] = useState(false);
   const [editingInterview, setEditingInterview] = useState<Interview | null>(null);
+  const [viewingReport, setViewingReport] = useState<Interview | null>(null);
 
   const fetchInterviews = useCallback(async () => {
     try {
@@ -109,9 +116,15 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
     setIsScheduleDialogOpen(true);
     // Fetch candidates who can be scheduled
     try {
-      const response = await fetch('/api/applications/company');
+      const response = await fetch('/api/applications/company?includeJob=true');
       if (response.ok) {
-        setSchedulableCandidates(await response.json());
+        const allApplications: ApplicationWithRelations[] = await response.json();
+        const now = new Date();
+        const activeApplications = allApplications.filter(app => 
+          app.job?.status === 'ACTIVE' && 
+          (!app.job.applicationDeadline || new Date(app.job.applicationDeadline) >= now)
+        );
+        setSchedulableCandidates(activeApplications);
       }
     } catch (error) {
       console.error("Failed to fetch schedulable candidates", error);
@@ -205,12 +218,17 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
       coverLetter: null,
       createdAt: new Date(),
       updatedAt: new Date(),
-      job: { title: interview.application?.job?.title || 'N/A' }, // Correctly formed
+      job: {
+        id: interview.application?.job?.id || 'unknown-job-id',
+        title: interview.application?.job?.title || 'N/A',
+        status: 'ACTIVE', // Assuming active for rescheduling, adjust if needed
+        applicationDeadline: null,
+      },
       jobSeeker: {
         id: interview.jobSeeker.id,
         user: interview.jobSeeker.user,
-        // Add other required fields with default values to satisfy the type
-        userId: '', title: null, location: null, bio: null, website: null, phone: null, resumeUrl: null, salaryMin: null, salaryMax: null, experienceLevel: null, availability: 'OPEN', noticePeriod: null, remotePreference: 'HYBRID', createdAt: new Date(), updatedAt: new Date(), skills: [], experiences: [], educations: []
+        // Add other required fields with default values to satisfy the type.
+        userId: '', title: null, location: null, bio: null, website: null, phone: null, resumeUrl: null, salaryMin: null, salaryMax: null, experienceLevel: null, availability: 'OPEN', noticePeriod: null, profileVisibility: 'PUBLIC', remotePreference: 'HYBRID', createdAt: new Date(), updatedAt: new Date(), skills: [], experiences: [], educations: []
       },
     };
     setEditingInterview(interview);
@@ -303,10 +321,12 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
         </div>
 
         <Tabs defaultValue="upcoming" className="space-y-6">
-          <TabsList className="modern-card p-1">
-            <TabsTrigger value="upcoming">Upcoming ({upcomingInterviews.length})</TabsTrigger>
-            <TabsTrigger value="past">Past ({pastInterviews.length})</TabsTrigger>
-          </TabsList>
+          <div className="flex justify-center overflow-x-auto">
+            <TabsList className="grid w-full grid-cols-2 sm:w-auto sm:grid-flow-col">
+              <TabsTrigger value="upcoming" className="data-[state=active]:bg-green-600 data-[state=active]:text-green-50">Upcoming ({upcomingInterviews.length})</TabsTrigger>
+              <TabsTrigger value="past" className="data-[state=active]:bg-slate-600 data-[state=active]:text-slate-50">Past ({pastInterviews.length})</TabsTrigger>
+            </TabsList>
+          </div>
 
           <TabsContent value="upcoming" className="space-y-6">
             {upcomingInterviews.length > 0 ? (
@@ -314,71 +334,60 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
                 {upcomingInterviews.sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()).map((interview) => (
                   <Card key={interview.id} className="modern-card hover:shadow-lg transition-shadow">
                     <CardContent className="p-6">
-                      <div className="flex items-start justify-between mb-4">
-                        <div className="flex items-start space-x-4">
-                          <Avatar className="h-12 w-12">
-                            <AvatarImage src={interview.jobSeeker.user.image || ""} />
-                            <AvatarFallback>
-                              {interview.jobSeeker.user.name?.split(' ').map(n => n[0]).join('')}
-                            </AvatarFallback>
-                          </Avatar>
-                          <div>
-                            <h3 className="text-lg font-semibold text-foreground mb-1">{interview.jobSeeker.user.name}</h3>
-                            <p className="text-muted-foreground mb-2">{interview.application?.job?.title}</p>
-                            <div className="flex items-center space-x-4 text-sm text-muted-foreground">
-                              <div className="flex items-center">
-                                <Calendar className="w-4 h-4 mr-1" />
-                                {new Date(interview.scheduledAt).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-                              </div>
-                              <div className="flex items-center">
-                                <Clock className="w-4 h-4 mr-1" />
-                                {new Date(interview.scheduledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ({interview.duration} mins)
-                              </div>
-                              <div className="flex items-center">
-                                {getTypeIcon(interview.meetingUrl ? 'video' : 'in-person')}
-                                <span className="ml-1 capitalize">{interview.meetingUrl ? 'Video' : 'In-Person'}</span>
-                              </div>
+                      <div className="flex-grow">
+                        <div className="flex items-start justify-between mb-3">
+                          <div className="flex items-start space-x-4">
+                            <Avatar className="h-16 w-16">
+                              <AvatarImage src={interview.jobSeeker.user.image || ""} />
+                              <AvatarFallback>
+                                {interview.jobSeeker.user.name?.split(' ').map(n => n[0]).join('')}
+                              </AvatarFallback>
+                            </Avatar>
+                            <div>
+                              <h3 className="text-xl font-semibold text-foreground">{interview.jobSeeker.user.name}</h3>
+                              <p className="text-muted-foreground">{interview.application?.job?.title}</p>
                             </div>
                           </div>
+                          <div className="flex items-center space-x-2">
+                            <CheckCircle className="w-5 h-5 text-green-600" />
+                            {getStatusBadge(interview.status.toLowerCase())}
+                          </div>
                         </div>
-                        <div className="flex items-center space-x-3">
-                          {getStatusBadge(interview.status.toLowerCase())}
-                          {interview.meetingUrl && (
-                            <Button size="sm" className="btn-gradient">
-                              <ExternalLink className="w-4 h-4 mr-2" />
-                              Join Meeting
-                            </Button>
-                          )}
-                        </div>
-                      </div>
 
-                      <div className="grid md:grid-cols-2 gap-4 mb-4">
-                        <div>
-                          <h4 className="font-medium text-primary dark:text-white mb-2">Interview Details</h4>
-                          <div className="space-y-2 text-sm">
-                            {interview.meetingUrl && <div className="flex items-center text-muted-foreground">
-                              <MapPin className="w-4 h-4 mr-2 text-slate-400" />
-                              <span>{interview.meetingUrl}</span>
-                            </div>}
-                            <div className="flex items-center">
-                              <UserIcon className="w-4 h-4 mr-2 text-slate-400" />
-                              <span>Interviewer: You</span>
-                            </div>
+                        <div className="flex flex-wrap items-center gap-2 mt-2 mb-4">
+                          <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                            <Calendar className="w-3 h-3 mr-1.5" />
+                            {new Date(interview.scheduledAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}
+                          </Badge>
+                          <Badge variant="outline" className="font-normal text-xs border-blue-200 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/50 text-blue-800 dark:text-blue-200">
+                            <Clock className="w-3 h-3 mr-1.5" />
+                            {new Date(interview.scheduledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ({interview.duration} mins)
+                          </Badge>
+                          <Badge variant="outline" className="font-normal text-xs border-purple-200 dark:border-purple-700 bg-purple-50 dark:bg-purple-900/50 text-purple-800 dark:text-purple-200">
+                            {getTypeIcon(interview.meetingUrl ? 'video' : 'in-person')}
+                            <span className="ml-1.5 capitalize">{interview.meetingUrl ? 'Video Call' : 'In-Person'}</span>
+                          </Badge>
                         </div>
-                      </div>
-                        <div>
-                          <h4 className="font-medium text-primary dark:text-white mb-2">Interview Notes</h4>
-                          <p className="text-sm text-muted-foreground">No notes added yet.</p>
-                        </div>
+
+                        <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
+                          {interview.description || 'No description provided for this interview.'}
+                        </p>
                       </div>
 
                       <div className="flex items-center justify-between pt-4 border-t">
                         <div className="text-sm text-slate-500">
-                          Interview in {Math.ceil((new Date(interview.scheduledAt).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))} days
+                          Scheduled {formatDistanceToNow(new Date(interview.createdAt), { addSuffix: true })}
                         </div>
                         <div className="flex space-x-2">
-                          <Button variant="outline" size="sm" onClick={() => handleReschedule(interview)}><Calendar className="w-4 h-4 mr-2" />Reschedule</Button>
-                          <Button variant="outline" size="sm">Send Reminder</Button>
+                          <Button variant="outline" size="sm" onClick={() => handleReschedule(interview)}><Edit className="w-4 h-4 mr-2" />Edit</Button>
+                          {interview.meetingUrl && (
+                            <a href={interview.meetingUrl} target="_blank" rel="noopener noreferrer">
+                              <Button size="sm" className="btn-gradient">
+                                <ExternalLink className="w-4 h-4 mr-2" />
+                                Join Meeting
+                              </Button>
+                            </a>
+                          )}
                         </div>
                       </div>
                     </CardContent>
@@ -390,8 +399,8 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
                 <CardContent className="text-center py-12">
                   <Calendar className="w-12 h-12 text-slate-400 mx-auto mb-4" />
                   <h3 className="text-lg font-medium text-primary dark:text-white mb-2">No upcoming interviews</h3>
-                  <p className="text-slate-600 mb-4">Schedule interviews with candidates to evaluate their fit for your roles</p>
-                  <Button><Plus className="w-4 h-4 mr-2" />Schedule Your First Interview</Button>
+                  <p className="text-muted-foreground mb-4">Schedule interviews with candidates to evaluate their fit for your roles</p>
+                  <Button onClick={handleOpenScheduleDialog}><Plus className="w-4 h-4 mr-2" />Schedule Your First Interview</Button>
                 </CardContent>
               </Card>
             )}
@@ -401,27 +410,46 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
             {pastInterviews.length > 0 ? (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {pastInterviews.sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime()).map((interview) => (
-                  <Card key={interview.id} className="modern-card hover:shadow-lg transition-shadow">
+                  <Card key={interview.id} className="modern-card hover:shadow-lg transition-shadow opacity-80">
                     <CardContent className="p-6">
-                      <div className="flex items-start justify-between mb-4">
-                        <div className="flex items-start space-x-4">
-                          <Avatar className="h-12 w-12"><AvatarImage src={interview.jobSeeker.user.image || ""} /><AvatarFallback>{interview.jobSeeker.user.name?.split(' ').map(n => n[0]).join('')}</AvatarFallback></Avatar>
-                          <div>
-                            <h3 className="text-lg font-semibold text-foreground mb-1">{interview.jobSeeker.user.name}</h3>
-                            <p className="text-muted-foreground mb-2">{interview.application?.job?.title}</p>
-                            <div className="flex items-center space-x-4 text-sm text-muted-foreground">
-                              <div className="flex items-center"><Calendar className="w-4 h-4 mr-1" />{new Date(interview.scheduledAt).toLocaleDateString()}</div>
-                              <div className="flex items-center"><Clock className="w-4 h-4 mr-1" />{new Date(interview.scheduledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div>
-                              <div className="flex items-center">{getTypeIcon(interview.meetingUrl ? 'video' : 'in-person')}<span className="ml-1 capitalize">{interview.meetingUrl ? 'Video' : 'In-Person'}</span></div>
+                      <div className="flex-grow">
+                        <div className="flex items-start justify-between mb-3">
+                          <div className="flex items-start space-x-4">
+                            <Avatar className="h-16 w-16">
+                              <AvatarImage src={interview.jobSeeker.user.image || ""} />
+                              <AvatarFallback>{interview.jobSeeker.user.name?.split(' ').map(n => n[0]).join('')}</AvatarFallback>
+                            </Avatar>
+                            <div>
+                              <h3 className="text-xl font-semibold text-foreground">{interview.jobSeeker.user.name}</h3>
+                              <p className="text-muted-foreground">{interview.application?.job?.title}</p>
                             </div>
                           </div>
+                          <div className="flex items-center space-x-2">
+                            {getResultIcon(interview.status.toLowerCase())}
+                            {getResultBadge(interview.status.toLowerCase())}
+                          </div>
                         </div>
-                        <div className="flex items-center space-x-3">{getResultIcon(interview.status.toLowerCase())}{getResultBadge(interview.status.toLowerCase())}</div>
+
+                        <div className="flex flex-wrap items-center gap-2 mt-2 mb-4">
+                          <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                            <Calendar className="w-3 h-3 mr-1.5" />
+                            {new Date(interview.scheduledAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}
+                          </Badge>
+                          <Badge variant="outline" className="font-normal text-xs border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200">
+                            <Clock className="w-3 h-3 mr-1.5" />
+                            {new Date(interview.scheduledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </Badge>
+                        </div>
+
+                        <div className="mt-4">
+                          <h4 className="font-medium text-sm text-foreground mb-2">Interview Feedback</h4>
+                          <p className="text-sm text-muted-foreground bg-accent/30 dark:bg-accent/10 p-3 rounded-lg border border-border/30">No feedback recorded.</p>
+                        </div>
                       </div>
-
-                      <div className="mb-4"><h4 className="font-medium text-primary dark:text-white mb-2">Interview Feedback</h4><p className="text-sm text-muted-foreground bg-card p-3 rounded-lg">No feedback recorded.</p></div>
-
-                      <div className="flex items-center justify-between pt-4 border-t"><div className="text-sm text-slate-500">Interviewed by You</div><div className="flex space-x-2"><Button variant="outline" size="sm">View Full Report</Button></div></div>
+                      <div className="flex items-center justify-between pt-4 border-t mt-4">
+                        <div className="text-sm text-slate-500">Interviewed by You</div>
+                        <div className="flex space-x-2"><Button variant="outline" size="sm" onClick={() => setViewingReport(interview)}>View Full Report</Button></div>
+                      </div>
                     </CardContent>
                   </Card>
                 ))}
@@ -450,6 +478,14 @@ export default function CompanyInterviews({ showNav = true }: CompanyInterviewsP
         onSubmit={editingInterview ? handleRescheduleSubmit : handleScheduleInterview}
         isScheduling={isScheduling}
         interviewData={editingInterview}
+      />
+
+      <PastInterviewReportDialog
+        interview={viewingReport}
+        open={!!viewingReport}
+        onOpenChange={(isOpen) => !isOpen && setViewingReport(null)}
+        getResultBadge={getResultBadge}
+        getResultIcon={getResultIcon}
       />
     </div>
   )
