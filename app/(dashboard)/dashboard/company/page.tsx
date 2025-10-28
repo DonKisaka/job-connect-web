@@ -423,7 +423,7 @@ export default function CompanyDashboard() {
           open={!!viewingCandidate}
           onOpenChange={(isOpen) => !isOpen && setViewingCandidate(null)}
           onSchedule={() => viewingCandidate && setSchedulingFor(viewingCandidate)}
-          onMessage={() => viewingCandidate && handleMessageCandidate(viewingCandidate)}
+          onMessage={() => { if (viewingCandidate) handleMessageCandidate(viewingCandidate) }}
           isScheduled={!!viewingCandidate && scheduledApplicationIds.has(viewingCandidate.id)}
         />
       </div>

@@ -151,6 +151,9 @@ export function DashboardNav({ userType }: DashboardNavProps) {
   }
 
   const handleNotificationClick = async (notification: NavNotification) => {
+    // Log the notification object to verify the link is correct
+    console.log("Clicked notification:", notification);
+
     // Optimistically update the UI
     if (!notification.read) {
       setNotifications(

@@ -54,13 +54,10 @@ export async function GET(req: NextRequest) {
       include: {
         job: { select: { id: true, title: true, applicationDeadline: true, status: true } },
         jobSeeker: { include: { user: { select: { id: true, name: true, image: true, role: true } } } },
-        company: { 
-          select: { 
-            logoUrl: true, 
-            user: { 
-              select: { id: true, name: true, image: true, role: true } 
-            } 
-          } 
+        company: {
+          include: {
+            user: { select: { id: true, name: true, image: true, role: true } }
+          }
         },
       },
     });
@@ -94,7 +91,7 @@ export async function GET(req: NextRequest) {
           jobSeekerUserId: app.jobSeeker.user.id, // Add the job seeker's user ID
           name: otherUser.name,
           logoUrl: session.user.role === 'JOB_SEEKER' ? app.company.logoUrl : otherUser.image,
-          role: otherUser.role,
+          role: otherUser.role.toLowerCase().replace('_', '-'), // CRITICAL FIX: Format the role consistently
           lastMessage: lastMessage?.content || "No messages yet.",
           timestamp: lastMessage?.createdAt,
           unreadCount,
@@ -142,48 +139,56 @@ export async function POST(req: Request) {
 
     if (receiverId) {
       finalReceiverId = receiverId;
-      receiver = await prisma.user.findUnique({ where: { id: receiverId } });
-      if (!receiver) {
-        return NextResponse.json({ message: "Receiver not found" }, { status: 404 });
-      }
     } else if (providedApplicationId) {
       const applicationForReceiver = await prisma.application.findFirst({
         where: { id: providedApplicationId },
         include: { company: { select: { userId: true } }, jobSeeker: { select: { userId: true } } },
       });
 
-      if (applicationForReceiver) {
-        finalReceiverId = session.user.role === 'JOB_SEEKER' ? applicationForReceiver.company.userId : applicationForReceiver.jobSeeker.userId;
+      if (!applicationForReceiver) {
+        return NextResponse.json({ message: "Application not found" }, { status: 404 });
       }
+      // **CRITICAL LOGIC FIX**: Correctly identify the other user in the application.
+      // If the sender is the job seeker, the receiver is the company user, and vice-versa.
+      finalReceiverId = session.user.id === applicationForReceiver.jobSeeker.userId ? applicationForReceiver.company.userId : applicationForReceiver.jobSeeker.userId;
     }
 
     if (!finalReceiverId) {
       return NextResponse.json({ message: "Could not determine the message receiver." }, { status: 400 });
     }
+
+    // **CRITICAL FIX**: Always fetch the receiver's data using the determined finalReceiverId to ensure the 'role' is available.
+    // This was the primary source of the 'undefined' role bug.
+    receiver = await prisma.user.findUnique({
+      where: { id: finalReceiverId },
+      select: { id: true, name: true, email: true, role: true }
+    });
+
+    if (!receiver || !receiver.role) {
+      console.error("DEBUG: Final check: Receiver object or its role is missing. Receiver:", receiver, "Final Receiver ID:", finalReceiverId);
+      return NextResponse.json({ message: "Receiver user details or role not found for notification." }, { status: 500 });
+    }
     
-    // Find the company and job seeker profiles based on user IDs
+    // **FIX**: Define and populate companyProfileId and jobSeekerProfileId before they are used.
     let companyProfileId: string | undefined;
     let jobSeekerProfileId: string | undefined;
 
     if (session.user.role === 'COMPANY') {
-      const company = await prisma.company.findUnique({ where: { userId: session.user.id } });
-      const jobSeeker = await prisma.jobSeeker.findUnique({ where: { userId: finalReceiverId } });
-      if (company && jobSeeker) {
-        companyProfileId = company.id;
-        jobSeekerProfileId = jobSeeker.id;
-      }
+      const company = await prisma.company.findUnique({ where: { userId: session.user.id }, select: { id: true } });
+      const jobSeeker = await prisma.jobSeeker.findUnique({ where: { userId: finalReceiverId }, select: { id: true } });
+      companyProfileId = company?.id;
+      jobSeekerProfileId = jobSeeker?.id;
     } else { // session.user.role === 'JOB_SEEKER'
-      const jobSeeker = await prisma.jobSeeker.findUnique({ where: { userId: session.user.id } });
-      const company = await prisma.company.findUnique({ where: { userId: finalReceiverId } });
-      if (jobSeeker && company) {
-        jobSeekerProfileId = jobSeeker.id;
-        companyProfileId = company.id;
-      }
+      const jobSeeker = await prisma.jobSeeker.findUnique({ where: { userId: session.user.id }, select: { id: true } });
+      const company = await prisma.company.findUnique({ where: { userId: finalReceiverId }, select: { id: true } });
+      jobSeekerProfileId = jobSeeker?.id;
+      companyProfileId = company?.id;
     }
 
     if (!companyProfileId || !jobSeekerProfileId) {
+      // **CRITICAL FIX**: If we cannot find the profiles, we cannot create an application, which is required.
       return NextResponse.json({ 
-        message: "Could not find associated company or job seeker profile." 
+        message: "Could not find associated company or job seeker profile to create or find an application." 
       }, { status: 404 });
     }
 
@@ -192,12 +197,12 @@ export async function POST(req: Request) {
       where: providedApplicationId
         ? { id: providedApplicationId }
         : jobId 
-        ? { // Prioritize finding the specific application if jobId is provided
+        ? { // Find application by Job ID, Company Profile ID, and Job Seeker Profile ID
+            jobId: jobId,
             companyId: companyProfileId,
             jobSeekerId: jobSeekerProfileId,
-            jobId: jobId,
           }
-        : { // Fallback to the most recent application
+        : { // Fallback to finding any application between the two users
             companyId: companyProfileId,
             jobSeekerId: jobSeekerProfileId,
           },
@@ -222,6 +227,11 @@ export async function POST(req: Request) {
           message: "A message can only be sent if there is an associated job application." 
         }, { status: 403 });
       }
+    }
+
+    // Final check to ensure an application object exists before proceeding.
+    if (!application) {
+      return NextResponse.json({ message: "Could not find or create an application for this conversation." }, { status: 404 });
     }
 
     // Business logic: Company can initiate, Job Seeker can only reply
@@ -258,13 +268,23 @@ export async function POST(req: Request) {
       },
     });
 
+    // Debugging: Log the values before creating the link
+    console.log("DEBUG: Session User Role (for notification link):", session.user.role);
+    console.log("DEBUG: Receiver Role (for notification link):", receiver.role);
+    console.log("DEBUG: Application ID (for notification link):", application.id);
+
+    // **DEFINITIVE FIX**: Explicitly handle the role transformation to ensure the correct URL path.
+    const dashboardPath = receiver.role === 'JOB_SEEKER' 
+      ? 'job-seeker' 
+      : receiver.role.toLowerCase();
+
     // Create a notification for the receiver
     await prisma.notification.create({
       data: {
         userId: finalReceiverId,
         type: "NEW_MESSAGE",
         message: `You have a new message from ${session.user.name || 'a user'}.`,
-        link: `/dashboard/${receiver?.role.toLowerCase()}/messages?conversationId=${application.id}`, // Link to the application-based conversation
+        link: `/dashboard/${dashboardPath}/messages?conversationId=${application.id}`, // Link to the application-based conversation
       },
     });
 

@@ -15,12 +15,13 @@ const searchCriteriaSchema = z.object({
   remotePreference: z.array(z.enum(["REMOTE", "ONSITE", "HYBRID"])).optional().describe("Job's work location preference."),
 }).describe("The structured search criteria extracted from the user's query for jobs.");
 
-const getSystemInstruction = (skillNames: string[]) => `You are an expert job search assistant. Your task is to analyze a user's natural language query and convert it into a structured JSON object for a database search.
+const getSystemInstruction = (skillNames: string[]) => `You are an expert job search assistant. Your task is to analyze a user's natural language query and convert it into a structured JSON object for a database search. You must search through the job title, description, requirements, and benefits.
 
 1.  **Analyze the user's query**: Identify key concepts, job titles, technologies, locations, experience levels, and employment types.
 2.  **Expand Keywords**: For the 'keywords' field, break down the query into individual, meaningful terms. For example, if the user searches for "senior software engineer", you should generate keywords like ["senior", "software", "engineer", "developer", "backend", "frontend"]. This ensures a wider net is cast across multiple fields like title and description.
 3.  **Extract Structured Data**: Populate other fields like \`skills\`, \`location\`, \`experienceLevels\`, etc., if they are explicitly mentioned.
     - For the \`skills\` array, only include terms that are an exact match from the available skills list.
+    - Also, infer skills from the job title, description, and requirements. For example, a "React Native developer" query implies the "React Native" skill.
     - For \`experienceLevels\`, map terms like "5+ years" or "lead" to the appropriate enum values.
 4.  **Return ONLY JSON**: Your final output must be only a valid JSON object with no extra text or explanations.
 
@@ -88,6 +89,7 @@ export async function GET(request: Request) {
             { title: { contains: keyword, mode: 'insensitive' } },
             { description: { contains: keyword, mode: 'insensitive' } },
             { requirements: { contains: keyword, mode: 'insensitive' } },
+            { skills: { some: { skill: { name: { contains: keyword, mode: 'insensitive' } } } } },
             { company: { industry: { contains: keyword, mode: 'insensitive' } } },
           ],
         })),

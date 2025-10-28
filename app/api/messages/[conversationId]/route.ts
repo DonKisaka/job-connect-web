@@ -77,17 +77,34 @@ export async function PUT(
 
     const currentUserId = session.user.id;
 
-    // Mark all messages in this application/conversation sent to the current user as read
-    await prisma.message.updateMany({
-      where: {
-        applicationId: applicationId,
-        receiverId: currentUserId,
-        read: false,
-      },
-      data: {
-        read: true,
-      },
-    });
+    // Use a transaction to ensure both messages and their notifications are updated together
+    await prisma.$transaction([
+      // 1. Mark all messages in this conversation sent to the current user as read
+      prisma.message.updateMany({
+        where: {
+          applicationId: applicationId,
+          receiverId: currentUserId,
+          read: false,
+        },
+        data: {
+          read: true,
+        },
+      }),
+      // 2. Mark all "NEW_MESSAGE" notifications related to this conversation for the user as read
+      prisma.notification.updateMany({
+        where: {
+          userId: currentUserId,
+          type: "NEW_MESSAGE",
+          link: {
+            contains: `conversationId=${applicationId}`, // Changed to conversationId
+          },
+          read: false,
+        },
+        data: {
+          read: true,
+        },
+      }),
+    ]);
 
     return new NextResponse("Messages marked as read", { status: 200 });
   } catch (error) {

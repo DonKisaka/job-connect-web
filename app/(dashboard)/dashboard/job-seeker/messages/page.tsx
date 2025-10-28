@@ -8,8 +8,8 @@ import { Input } from "@/components/ui/input"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { DashboardNav } from "@/components/layout/dashboard-nav"
-import { Skeleton } from "@/components/ui/skeleton"
-import { format, isToday, isYesterday, isThisWeek } from 'date-fns';
+import { Skeleton, SkeletonList } from "@/components/ui/skeleton"
+import { format, isToday, isYesterday, isSameDay, isThisWeek } from 'date-fns';
 import { MessageSquare, Send, Search, Building } from "lucide-react"
 
 export default function JobSeekerMessages() {
@@ -180,7 +180,9 @@ export default function JobSeekerMessages() {
 
   useEffect(() => {
     // Scroll to the bottom of the messages container when messages change
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, 100); // A small delay ensures the DOM is updated before scrolling
   }, [messages]);
 
   const isConversationExpired = useMemo(() => {
@@ -295,14 +297,35 @@ export default function JobSeekerMessages() {
 
                   <div className="flex-1 overflow-y-auto p-6 bg-muted/20">
                     <div className="space-y-4">
-                      {messages.map((message: Message) => (
-                        <div key={message.id} className={`flex items-end gap-2 ${message.senderId === session?.user?.id ? 'justify-end' : 'justify-start'}`}>
-                          <div className={`max-w-md lg:max-w-lg px-4 py-2.5 rounded-xl ${message.senderId === session?.user?.id ? 'bg-primary text-primary-foreground rounded-br-none' : 'bg-muted rounded-bl-none'}`}>
-                            <p className="text-sm">{message.content}</p>
-                            <p className={`text-xs mt-1.5 text-right ${message.senderId === session?.user?.id ? 'text-primary-foreground/70' : 'text-muted-foreground/70'}`}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+                      {messages.map((message, index) => {
+                        const currentDate = new Date(message.createdAt);
+                        const prevDate = index > 0 ? new Date(messages[index - 1].createdAt) : null;
+                        const showDateSeparator = !prevDate || !isSameDay(currentDate, prevDate);
+
+                        const formatDateSeparator = (date: Date): string => {
+                          if (isToday(date)) return 'Today';
+                          if (isYesterday(date)) return 'Yesterday';
+                          return format(date, 'MMMM d, yyyy');
+                        };
+
+                        return (
+                          <div key={message.id}>
+                            {showDateSeparator && (
+                              <div className="flex justify-center my-4">
+                                <Badge variant="secondary" className="px-3 py-1 text-xs font-semibold text-muted-foreground bg-background border border-border/50 shadow-sm">
+                                  {formatDateSeparator(currentDate)}
+                                </Badge>
+                              </div>
+                            )}
+                            <div className={`flex items-end gap-2 ${message.senderId === session?.user?.id ? 'justify-end' : 'justify-start'}`}>
+                              <div className={`max-w-md lg:max-w-lg px-4 py-2.5 rounded-xl ${message.senderId === session?.user?.id ? 'bg-primary text-primary-foreground rounded-br-none' : 'bg-muted rounded-bl-none'}`}>
+                                <p className="text-sm">{message.content}</p>
+                                <p className={`text-xs mt-1.5 text-right ${message.senderId === session?.user?.id ? 'text-primary-foreground/70' : 'text-muted-foreground/70'}`}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+                              </div>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                       <div ref={messagesEndRef} />
                     </div>
                   </div>
