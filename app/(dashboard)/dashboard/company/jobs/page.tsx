@@ -2,7 +2,7 @@
 
 import { Job, JobSkill, Skill, Application, JobSeeker, User, Experience, Education } from "@prisma/client"
 import { useSession } from "next-auth/react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Card, CardContent } from "@/components/ui/card"
@@ -82,6 +82,7 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
   const { targetCompanyJobsTab, setTargetCompanyJobsTab } = useDashboard();
   const { setNewConversationInfo } = useConversation();
 
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState(targetCompanyJobsTab || 'active');
 
   useEffect(() => {
@@ -105,6 +106,24 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
       return
     }
 
+    const handleViewApplicationFromUrl = async () => {
+      const applicationId = searchParams.get('viewApplication');
+      if (applicationId) {
+        // Fetch the specific application
+        try {
+          const response = await fetch(`/api/applications/company?applicationId=${applicationId}`);
+          if (response.ok) {
+            const applicationData: ApplicationWithRelations[] = await response.json();
+            if (applicationData.length > 0) {
+              setViewingCandidate(applicationData[0]);
+            }
+          }
+        } catch (error) {
+          console.error("Failed to fetch application from URL", error);
+        }
+      }
+    };
+
     const fetchJobs = async () => {
       setIsLoading(true);
       try {
@@ -121,6 +140,7 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
           const interviews = await interviewsResponse.json();
           setScheduledApplicationIds(new Set(interviews.map((i: any) => i.applicationId)));
         }
+        await handleViewApplicationFromUrl();
 
       } catch (error) {
         console.error("Error fetching jobs:", error);
@@ -130,7 +150,7 @@ export default function CompanyJobs({ showNav = true }: CompanyJobsProps) {
     };
 
     fetchJobs();
-  }, [session, status, router])
+  }, [session, status, router]) // searchParams is stable, no need to add it here
 
   const handleViewApplications = async (job: JobWithRelations) => {
     setSelectedJob(job);

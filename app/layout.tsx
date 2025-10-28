@@ -5,6 +5,7 @@ import { Providers } from "@/components/providers"
 import { ThemeProvider } from "@/components/providers/theme-provider"
 import { DashboardProvider } from "@/context/DashboardContext"
 import { ConversationProvider } from "@/context/ConversationContext"
+import { GlobalCandidateDialog } from "@/components/ui/global-candidate-dialog"
 
 const inter = Inter({ 
   subsets: ["latin"],
@@ -69,7 +70,11 @@ export default function RootLayout({
           <Providers>
             <div className="relative min-h-screen bg-gradient-to-br from-background via-background to-muted/20">
               <DashboardProvider>
-                <ConversationProvider>{children}</ConversationProvider>
+                <ConversationProvider>
+                  {children}
+                  {/* Global dialog for displaying candidate profiles from notifications */}
+                  <GlobalCandidateDialog />
+                </ConversationProvider>
               </DashboardProvider>
             </div>
           </Providers>

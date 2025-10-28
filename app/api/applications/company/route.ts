@@ -15,6 +15,7 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url);
   const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!, 10) : undefined;
+  const applicationId = searchParams.get('applicationId');
 
   try {
     const company = await prisma.company.findUnique({
@@ -26,8 +27,13 @@ export async function GET(req: Request) {
       return NextResponse.json({ message: 'Company profile not found' }, { status: 404 });
     }
 
+    const whereClause: any = { companyId: company.id };
+    if (applicationId) {
+      whereClause.id = applicationId;
+    }
+
     const applications = await prisma.application.findMany({
-      where: { companyId: company.id },
+      where: whereClause,
       take: limit,
       orderBy: { createdAt: 'desc' },
       include: {

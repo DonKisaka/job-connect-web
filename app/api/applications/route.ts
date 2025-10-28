@@ -88,7 +88,7 @@ export async function POST(req: Request) {
           message: `${
             session.user.name || "A candidate"
           } applied for the position: ${job.title}.`,
-          link: `/dashboard/company/jobs/${jobId}?applicationId=${newApplication.id}`,
+          link: `/dashboard/company/jobs?viewApplication=${newApplication.id}`,
         },
       });
     }

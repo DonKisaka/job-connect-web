@@ -33,6 +33,7 @@ import {
   MailPlus
 } from "lucide-react"
 import { motion } from "framer-motion"
+import { useDashboard } from "@/context/DashboardContext"
 import type { Company, JobSeeker, Notification } from "@prisma/client"
 
 interface DashboardNavProps {
@@ -71,6 +72,7 @@ export function DashboardNav({ userType }: DashboardNavProps) {
   const [profile, setProfile] = useState<NavProfile | null>(null)
   const [notifications, setNotifications] = useState<NavNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const { setViewingCandidate } = useDashboard();
 
   useEffect(() => {
     if (session?.user.id) {
@@ -123,7 +125,6 @@ export function DashboardNav({ userType }: DashboardNavProps) {
     { href: "/dashboard/company", label: "Dashboard", icon: Building },
     { href: "/dashboard/company/candidates", label: "Find Candidates", icon: Search },
     { href: "/dashboard/company/jobs", label: "Job Postings", icon: Briefcase },
-    { href: "/dashboard/company/profile", label: "Company Profile", icon: Building },
     { href: "/dashboard/company/messages", label: "Messages", icon: MessageSquare },
     { href: "/dashboard/company/interviews", label: "Interviews", icon: Calendar },
   ]
@@ -150,6 +151,24 @@ export function DashboardNav({ userType }: DashboardNavProps) {
     }
   }
 
+  const handleNewApplicationClick = async (notification: NavNotification) => {
+    const url = new URL(notification.link || '', window.location.origin);
+    const applicationId = url.searchParams.get('viewApplication');
+
+    if (applicationId) {
+      try {
+        const response = await fetch(`/api/applications/company?applicationId=${applicationId}`);
+        if (response.ok) {
+          const applicationData = await response.json();
+          if (applicationData.length > 0) {
+            setViewingCandidate(applicationData[0]);
+          }
+        }
+      } catch (error) {
+        console.error("Failed to fetch application for notification:", error);
+      }
+    }
+  };
   const handleNotificationClick = async (notification: NavNotification) => {
     // Log the notification object to verify the link is correct
     console.log("Clicked notification:", notification);
@@ -172,8 +191,12 @@ export function DashboardNav({ userType }: DashboardNavProps) {
       }
     }
 
-    // For all notifications, navigate to the link directly
-    router.push(notification.link || '#');
+    if (notification.type === 'NEW_APPLICATION') {
+      handleNewApplicationClick(notification);
+    } else {
+      // For all other notifications, navigate to the link directly
+      router.push(notification.link || '#');
+    }
   };
 
   return (
